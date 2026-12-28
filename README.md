@@ -40,4 +40,4 @@ CSV·Excel·텍스트 파일과 DB 테이블(PC 버전)의 컬럼별 품질(빈�
 
 ## 형상관리
 
-원격 저장소는 GitHub `junigav/data-profiler`(비공개), 기본 브랜치는 `main`이다. `dist`(접속 설정, 측정 결과, 배포 zip)와 `drivers`의 jar는 올리지 않는다.
+원격 저장소는 GitHub `junigav/data-profiler`(공개), 기본 브랜치는 `main`이다. `dist`(접속 설정, 측정 결과, 배포 zip)와 `drivers`의 jar는 올리지 않는다. 누구나 볼 수 있으므로 접속 정보와 실제 데이터가 담긴 파일이나 화면 그림을 커밋하지 않는다.
