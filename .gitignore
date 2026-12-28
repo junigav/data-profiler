@@ -1,0 +1,10 @@
+/target
+/results
+/dist
+# 업체 배포 파일은 넣지 않는다. 목록은 drivers/README.md
+/drivers/*.jar
+# Visual Studio 캐시는 빼고 실행 설정만 관리한다
+/.vs/*
+!/.vs/launch.vs.json
+!/.vs/tasks.vs.json
+*.old

@@ -1,0 +1,11 @@
+[package]
+name = "dq-core"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+calamine = "0.41.0"
+csv = "1.4.0"
+encoding_rs = "0.8.44"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"

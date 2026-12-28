@@ -1,0 +1,64 @@
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:13px "Malgun Gothic","맑은 고딕",sans-serif;color:#222;display:flex;flex-direction:column}
+[hidden]{display:none!important}
+button,select,input{font:inherit}
+header{height:50px;flex:none;background:#1e2d4a;color:#fff;display:flex;align-items:center;gap:12px;padding:0 16px;font-size:17px}
+header span{font-size:13px;color:#b8cce8}
+#body{flex:1;display:flex;min-height:0}
+nav{width:200px;flex:none;background:#1e2d4a;padding:10px 8px}
+nav button{display:block;width:100%;height:34px;margin-bottom:6px;border:0;border-radius:3px;background:none;color:#fff;cursor:pointer}
+nav button.on,nav button:hover{background:#2d4878}
+main{flex:1;min-width:0;display:flex;flex-direction:column}
+#title-bar{height:36px;flex:none;background:#f5f7fc;font-size:16px;font-weight:bold;color:#1e2d4a;padding:0 12px;line-height:36px}
+section{flex:1;min-height:0;overflow:auto;padding:10px}
+.search-area{background:#eaf0fb;border:1px solid #b8cce8;padding:8px 10px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:8px}
+.search-area select,.search-area input[type=file]{background:#fff;border:1px solid #b8cce8;padding:3px;max-width:320px}
+.btn-search,.btn-save,.btn-reset,.btn-cont{border:0;border-radius:3px;color:#fff;font-size:12px;padding:6px 14px;cursor:pointer}
+.btn-search{background:#1a6bc4}.btn-save{background:#2e7d32}.btn-reset{background:#757575}.btn-cont{background:#757575;padding:3px 10px}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid #1a6bc4;outline-offset:1px}
+#summary{display:flex;flex-wrap:wrap;gap:4px 18px;margin:4px 0 8px}
+#summary span,.kv th{color:#666;font-weight:normal}
+.grid-wrap{overflow:auto;max-height:46vh;border:1px solid #d5dced}
+#page-history .grid-wrap{max-height:none}
+#grid,#hist,#targets{border-collapse:collapse;width:100%;font-size:12px}
+#grid th,#hist th,#targets th{position:sticky;top:0;background:#2d4878;color:#fff;white-space:nowrap;padding:6px 8px;text-align:left;min-width:60px}
+#grid td,#hist td,#targets td{padding:5px 8px;border-bottom:1px solid #e6eaf3;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#grid tbody tr,#targets tbody tr{cursor:pointer}
+#grid tbody tr:nth-child(even),#targets tbody tr:nth-child(even){background:#f8f9fd}
+#grid tbody tr:hover,#targets tbody tr:hover{background:#eef3fc}
+#grid tbody tr.on,#targets tbody tr.on{background:#d3e1f7}
+#grid td.issue{color:#c62828;max-width:none}
+.actions{display:flex;justify-content:flex-end;gap:8px;margin:8px 0}
+#detail{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+#detail h3{margin:0 0 6px;font-size:14px;color:#2d4878;overflow-wrap:anywhere}
+.kv{border-collapse:collapse;width:100%}
+.kv th,.kv td{text-align:left;padding:3px 6px 3px 0;vertical-align:top;overflow-wrap:anywhere}
+.kv th{white-space:nowrap}
+.bar{position:relative;display:flex;justify-content:space-between;gap:8px;padding:2px 4px;margin-bottom:4px;font-size:12px}
+.bar i{position:absolute;inset:0 auto 0 0;background:#d3e1f7;border-radius:2px}
+.bar span{position:relative;white-space:pre;overflow:hidden;text-overflow:ellipsis}
+.bar span:last-child{flex:none}
+#message-bar{height:28px;flex:none;line-height:28px;padding:0 12px;background:#f5f7fc;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#message-bar.err{color:#c62828}
+@media(max-width:900px){#body{flex-direction:column}nav{width:auto;display:flex;gap:6px;padding:6px 8px}nav button{margin:0}#detail{grid-template-columns:1fr}}
+/* 제목을 빼고 3행이 보이는 높이 */
+#picker{height:113px;flex:none;overflow-y:scroll;margin:4px 0 8px}
+#opt-text{color:#666}
+.form{border-collapse:collapse;margin:4px 0 12px}
+.form th{text-align:left;color:#2d4878;padding:12px 0 4px}
+.form td{padding:5px 16px 5px 0;color:#444}
+.form input[type=text]{width:260px}
+.form input[type=number]{width:70px}
+#notes{color:#1a6bc4;margin-bottom:6px}
+#views{margin:4px 0}
+#views button{border:1px solid #b8cce8;background:#fff;padding:4px 14px;cursor:pointer}
+#views button.on{background:#d3e1f7;font-weight:bold}
+#raw-problem{color:#c62828;margin:6px 0}
+#raw-info{color:#666;margin-bottom:6px}
+#raw-text{font:13px/18px GulimChe,"굴림체",monospace;border:1px solid #b8cce8;padding:6px;margin:0;overflow:auto;max-height:62vh;tab-size:8}
+.form #custom{width:80px}
+.form textarea{width:560px;max-width:100%;font:inherit}
+/* 표가 남는 높이를 채워 FHD(1920x1080)에서 화면 전체가 스크롤되지 않게 한다 */
+@media(min-width:901px){#page-run,#result,#measured{display:flex;flex-direction:column}#result,#measured{flex:1 0 auto}#grid-box{overflow-y:scroll;flex:1 0 200px;height:0;max-height:none}#page-run>.search-area{flex:none}#picker{flex:none}}

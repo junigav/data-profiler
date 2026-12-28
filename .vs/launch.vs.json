@@ -1,0 +1,14 @@
+{
+  "version": "0.2.1",
+  "defaults": {},
+  "configurations": [
+    {
+      "type": "default",
+      "project": "target\\debug\\data-profiler.exe",
+      "projectTarget": "",
+      "name": "PC 버전 화면",
+      "currentDir": "${workspaceRoot}",
+      "env": { "DQ_HOME": "${workspaceRoot}\\dist\\pc" }
+    }
+  ]
+}
