@@ -37,3 +37,7 @@ CSV·Excel·텍스트 파일과 DB 테이블(PC 버전)의 컬럼별 품질(빈�
 ## PC 버전 배포
 
 `build.cmd`를 실행하면 `dist/package`에 배포용 zip이 생긴다. `dist/pc`의 접속 설정(`localhost`는 이 PC의 IP로 변경)과 측정 결과도 담는다. 외부에 전달할 때는 `build.cmd -Clean`으로 둘을 뺀 zip을 만든다.
+
+## 형상관리
+
+원격 저장소는 GitHub `junigav/data-profiler`(비공개), 기본 브랜치는 `main`이다. `dist`(접속 설정, 측정 결과, 배포 zip)와 `drivers`의 jar는 올리지 않는다.
