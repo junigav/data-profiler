@@ -3,24 +3,48 @@
 #   .\package.ps1 -NoBuild   이미 빌드한 결과로 생성
 #   .\package.ps1 -Clean     접속 설정과 측정 결과를 뺀 패키지 생성(외부 전달용)
 #   .\package.ps1 -Ip 주소    localhost 대신 넣을 주소 지정(기본값은 이 PC의 IP)
-param([switch]$NoBuild, [switch]$Clean, [string]$Ip)
+#   .\package.ps1 -Note "내용1; 내용2"   버전을 올리고(0.2.0 → 0.2.1) 오늘 일자와 내용을 변경이력.txt에 적은 뒤 생성
+#   .\package.ps1 -Note "내용" -Minor    기능이 크게 바뀐 버전(0.2.1 → 0.3.0)
+# -Note 없이 실행하면 지금 버전의 zip을 다시 만든다.
+param([switch]$NoBuild, [switch]$Clean, [string]$Ip, [string]$Note, [switch]$Minor)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
+$u = [Text.UTF8Encoding]::new($false)
+$history = "$PSScriptRoot\변경이력.txt"
+$entry = '(?m)^(\d+)\.(\d+)\.(\d+) \((\d{4}-\d\d-\d\d)\)'
+if ($Minor -and -not $Note) { throw 'Use -Minor together with -Note.' }
+if ($Note) {
+    if ($NoBuild) { throw 'A new version must be built. Remove -NoBuild.' }
+    $items = $Note -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ }
+    if (-not $items) { throw '-Note is empty.' }
+    $text = [IO.File]::ReadAllText($history, $u)
+    $m = [regex]::Match($text, $entry)
+    $n = 1..3 | ForEach-Object { [int]$m.Groups[$_].Value }
+    $new = if ($Minor) { "$($n[0]).$($n[1] + 1).0" } else { "$($n[0]).$($n[1]).$($n[2] + 1)" }
+    $block = "$new ($(Get-Date -Format yyyy-MM-dd))`r`n" + (($items | ForEach-Object { "   - $_`r`n" }) -join '') + "`r`n"
+    $cargo = [IO.File]::ReadAllText("$PSScriptRoot\Cargo.toml", $u)
+    [IO.File]::WriteAllText("$PSScriptRoot\Cargo.toml", [regex]::Replace($cargo, '(?m)^version = "[^"]+"', "version = `"$new`""), $u)
+    [IO.File]::WriteAllText($history, $text.Insert($m.Index, $block), [Text.UTF8Encoding]::new($true))
+    Write-Output "VERSION $new"
+}
 if (-not $NoBuild) { & "$PSScriptRoot\build.ps1" -NoPackage }
 
 $exe = "$PSScriptRoot\target\release\data-profiler.exe"
 if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe)) -match '(?i)vcruntime140\.dll') {
     throw 'data-profiler.exe needs vcruntime140.dll. Check .cargo\config.toml and rebuild.'
 }
-$ver = [regex]::Match([IO.File]::ReadAllText("$PSScriptRoot\desktop\Cargo.toml"), '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
-$name = "data-profiler-pc-$ver-$(Get-Date -Format yyyyMMdd)$(if ($Clean) { '-clean' })"
+$ver = [regex]::Match([IO.File]::ReadAllText("$PSScriptRoot\Cargo.toml"), '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
+$m = [regex]::Match([IO.File]::ReadAllText($history, $u), $entry)
+if (-not $m.Value.StartsWith("$ver (")) { throw "Cargo.toml version $ver does not match the history file: $($m.Value)" }
+# 파일 이름의 일자는 만든 날이 아니라 버전의 일자이다
+$name = "data-profiler-pc-$ver-$($m.Groups[4].Value -replace '-')$(if ($Clean) { '-clean' })"
 $out = "$PSScriptRoot\dist\package"
 $stage = "$PSScriptRoot\target\package\$name"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force $out, "$stage\drivers", "$stage\lib" | Out-Null
 
 Copy-Item $exe $stage
-Copy-Item "$PSScriptRoot\사용안내.txt" $stage
+Copy-Item "$PSScriptRoot\사용안내.txt", $history $stage
 Copy-Item "$PSScriptRoot\dist\pc\lib\dq-jdbc.jar" "$stage\lib"
 Copy-Item "$PSScriptRoot\drivers\*.jar" "$stage\drivers"
 Copy-Item "$PSScriptRoot\dist\pc\runtime" $stage -Recurse

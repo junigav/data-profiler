@@ -611,6 +611,11 @@ impl App {
     }
 }
 
+/// 변경이력.txt의 맨 위 버전과 일자. 예: 0.2.0 (2026-12-29)
+fn version() -> &'static str {
+    include_str!("../../변경이력.txt").lines().find(|l| l.starts_with(|c: char| c.is_ascii_digit())).unwrap_or(env!("CARGO_PKG_VERSION"))
+}
+
 fn now() -> String { chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string() }
 
 /// 검색조건 영역
@@ -811,7 +816,7 @@ impl eframe::App for App {
         egui::Panel::top("top").exact_size(50.0).frame(bar(DARK, 16)).show(ui, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.label(RichText::new("데이터품질 프로파일링").size(17.0).strong().color(Color32::WHITE));
-                ui.label(RichText::new("PC 버전").color(SEARCH_LINE));
+                ui.label(RichText::new(format!("PC 버전 {}", version())).color(SEARCH_LINE));
             });
         });
         egui::Panel::left("left").exact_size(200.0).resizable(false).frame(bar(DARK, 8)).show(ui, |ui| {
@@ -925,6 +930,11 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn 버전과_변경이력() {
+        let day = version().strip_prefix(concat!(env!("CARGO_PKG_VERSION"), " (")).and_then(|s| s.strip_suffix(')'));
+        assert!(day.is_some_and(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok()), "Cargo.toml과 변경이력.txt의 버전이 다르다: {}", version());
+    }
     #[test]
     fn 제목_정렬() {
         // 숫자는 큰 값부터, 문자와 번호는 앞 순서부터 시작해 세 번째에 원래 순서로 돌아온다

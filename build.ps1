@@ -22,7 +22,9 @@ $u = [Text.UTF8Encoding]::new($false)
 function Get-Part($n) { [IO.File]::ReadAllText("$PSScriptRoot\web\ui\$n", $u) }
 $wasm = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PSScriptRoot\target\web\dq_web_bg.wasm"))
 $glue = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PSScriptRoot\target\web\dq_web.js"))
-$html = (Get-Part 'index.html').Replace('/*STYLE*/', (Get-Part 'style.css')).Replace('/*COMMON*/', (Get-Part 'common.js')).Replace('/*APP*/', (Get-Part 'app.js')).Replace('/*WASM*/', $wasm).Replace('/*GLUE*/', $glue)
+$release = [regex]::Match([IO.File]::ReadAllText("$PSScriptRoot\변경이력.txt", $u), '(?m)^\d+\.\d+\.\d+ \(\d{4}-\d\d-\d\d\)').Value
+if (-not $release) { throw 'No version in the history file' }
+$html = (Get-Part 'index.html').Replace('/*VERSION*/', $release).Replace('/*STYLE*/', (Get-Part 'style.css')).Replace('/*COMMON*/', (Get-Part 'common.js')).Replace('/*APP*/', (Get-Part 'app.js')).Replace('/*WASM*/', $wasm).Replace('/*GLUE*/', $glue)
 [IO.File]::WriteAllText("$PSScriptRoot\dist\web\index.html", $html, $u)
 # 실행 중인 exe는 덮어쓸 수 없지만 이름은 바꿀 수 있다. 바꿔 둔 파일은 다음 빌드 때 지운다.
 Get-ChildItem dist\pc\*.old -ErrorAction SilentlyContinue | Remove-Item -ErrorAction SilentlyContinue
