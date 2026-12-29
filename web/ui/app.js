@@ -5,12 +5,19 @@ let reports = [], current = 0, selected = 0;
 
 function showPage(p) {
   for (const k of Object.keys(TITLES)) $("page-" + k).hidden = k !== p;
-  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("on", b.dataset.page === p));
+  document.querySelectorAll("nav button[data-page]").forEach((b) => b.classList.toggle("on", b.dataset.page === p));
   $("title-bar").textContent = TITLES[p];
   if (p === "history") renderHistory();
   if (p === "settings") fillOptions(loadOptions());
 }
-document.querySelectorAll("nav button").forEach((b) => (b.onclick = () => showPage(b.dataset.page)));
+document.querySelectorAll("nav button[data-page]").forEach((b) => (b.onclick = () => showPage(b.dataset.page)));
+$("btn-menu").onclick = () => {
+  const folded = $("menu").classList.toggle("folded"), b = $("btn-menu");
+  b.textContent = folded ? "▶" : "메뉴 접기◀";
+  b.title = folded ? "메뉴를 펼칩니다." : "메뉴를 접어 화면을 넓게 봅니다.";
+  b.setAttribute("aria-label", folded ? "메뉴 펼치기" : "메뉴 접기");
+  b.setAttribute("aria-expanded", String(!folded));
+};
 
 async function runProfile(file) {
   if (!file) return say("대상 파일을 먼저 선택하세요.", true);

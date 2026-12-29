@@ -72,6 +72,8 @@ struct App {
     is_err: bool,
     sized: bool,
     folded: bool,
+    /// 왼쪽 메뉴를 접었는지 여부
+    menu_folded: bool,
     #[cfg(feature = "shot")]
     frames: u32,
 }
@@ -148,7 +150,7 @@ impl App {
             page: Page::Run, use_db: false, file: None, include_values: false, db_tab: false, file_form: config.file.clone(),
             form: settings::Form::open(&config, 0), config, config_err, conn: 0, passwords: HashMap::new(), tables: vec![], picked: BTreeSet::new(),
             filter: String::new(), sort_tables: None, sort_targets: None, sort_grid: None, sort_history: None, job: None, reports: vec![], raw: None, show_raw: false, current: 0, selected: 0, history: vec![], dir: store::results_dir(),
-            msg: "CSV, Excel, 텍스트 파일을 선택하거나 이 창으로 끌어다 놓으세요.".into(), is_err: false, sized: false, folded: false,
+            msg: "CSV, Excel, 텍스트 파일을 선택하거나 이 창으로 끌어다 놓으세요.".into(), is_err: false, sized: false, folded: false, menu_folded: false,
             #[cfg(feature = "shot")]
             frames: 0,
         };
@@ -780,8 +782,12 @@ impl eframe::App for App {
     /// 화면 시험: 통계건수 제목, 접기 버튼, 결과 대상 3행, 초기화 버튼을 차례로 누른다
     #[cfg(feature = "shot")]
     fn raw_input_hook(&mut self, _: &egui::Context, raw: &mut egui::RawInput) {
-        if self.file.is_some() || self.page == Page::Settings { return }
-        let (pos, down) = match self.frames {
+        if self.file.is_none() && self.page == Page::Settings { return }
+        let (pos, down) = if self.file.is_some() { match self.frames {
+            // 파일 화면에서는 메뉴 접기와 펼치기만 누른다
+            22 => ([150.0, 71.0], true), 23 => ([150.0, 71.0], false), 52 => ([22.0, 71.0], true), 53 => ([22.0, 71.0], false),
+            _ => return,
+        } } else { match self.frames {
             36 | 42 | 47 => ([560.0, 236.0], true), 37 | 43 | 48 => ([560.0, 236.0], false),
             56 => ([242.0, 167.0], true), 57 => ([242.0, 167.0], false),
             70 => ([400.0, 281.0], true), 72 => ([400.0, 281.0], false),
@@ -790,7 +796,7 @@ impl eframe::App for App {
             94 => ([650.0, 160.0], true), 95 => ([650.0, 160.0], false),
             112 => ([1160.0, 118.0], true), 114 => ([1160.0, 118.0], false),
             _ => return,
-        };
+        } };
         raw.events.push(egui::Event::PointerMoved(pos.into()));
         raw.events.push(egui::Event::PointerButton { pos: pos.into(), button: egui::PointerButton::Primary, pressed: down, modifiers: Default::default() });
     }
@@ -819,8 +825,14 @@ impl eframe::App for App {
                 ui.label(RichText::new(format!("PC 버전 {}", version())).color(SEARCH_LINE));
             });
         });
-        egui::Panel::left("left").exact_size(200.0).resizable(false).frame(bar(DARK, 8)).show(ui, |ui| {
-            ui.add_space(10.0);
+        egui::Panel::left("left").exact_size(if self.menu_folded { 44.0 } else { 200.0 }).resizable(false).frame(bar(DARK, 8)).show(ui, |ui| {
+            ui.add_space(8.0);
+            if self.menu_folded {
+                if fold_button(ui, "▶", "메뉴를 펼칩니다.") { self.menu_folded = false }
+                return;
+            }
+            ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| if fold_button(ui, "메뉴 접기◀", "메뉴를 접어 화면을 넓게 봅니다.") { self.menu_folded = true });
+            ui.add_space(4.0);
             for (p, t) in [(Page::Run, "프로파일링 실행"), (Page::History, "결과 조회"), (Page::Settings, "환경설정")] {
                 let b = egui::Button::new(RichText::new(t).color(Color32::WHITE)).fill(if self.page == p { NAVY } else { DARK }).stroke(egui::Stroke::NONE);
                 if ui.add_sized([184.0, 34.0], b).clicked() {
@@ -885,8 +897,10 @@ impl App {
             match self.frames {
                 1 => { std::fs::write("shot_msg.txt", &self.msg).unwrap(); self.selected = 1 }
                 20 => snap("shot_run.ppm"),
+                28 => { std::fs::write("shot_menu.txt", self.menu_folded.to_string()).unwrap(); snap("shot_menu.ppm") }
                 30 => { self.page = Page::Settings; self.db_tab = false }
                 50 => snap("shot_file_settings.ppm"),
+                60 => { let s = std::fs::read_to_string("shot_menu.txt").unwrap(); std::fs::write("shot_menu.txt", format!("{s} {}", self.menu_folded)).unwrap(); snap("shot_menu_open.ppm") }
                 65 => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
                 _ => {}
             }
