@@ -4,7 +4,7 @@ members = ["core", "web", "desktop"]
 
 # 버전은 여기 한 곳에서 관리한다. build.cmd -Note "변경 내용"으로 올리면 변경이력.txt도 함께 바뀐다.
 [workspace.package]
-version = "0.2.2"
+version = "0.2.3"
 
 [profile.release]
 opt-level = 3

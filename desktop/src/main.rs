@@ -785,7 +785,7 @@ impl eframe::App for App {
         if self.file.is_none() && self.page == Page::Settings { return }
         let (pos, down) = if self.file.is_some() { match self.frames {
             // 파일 화면에서는 메뉴를 접고, 결과 조회의 툴팁을 띄우고, 환경설정을 누르고, 다시 펼친다
-            22 => ([150.0, 71.0], true), 23 => ([150.0, 71.0], false), 26 => return raw.events.push(egui::Event::PointerMoved([22.0, 150.0].into())),
+            22 => ([168.0, 71.0], true), 23 => ([168.0, 71.0], false), 26 => return raw.events.push(egui::Event::PointerMoved([22.0, 150.0].into())),
             92 => ([22.0, 190.0], true), 93 => ([22.0, 190.0], false), 102 => ([22.0, 71.0], true), 103 => ([22.0, 71.0], false),
             _ => return,
         } } else { match self.frames {
@@ -829,7 +829,7 @@ impl eframe::App for App {
         egui::Panel::left("left").exact_size(if self.menu_folded { 44.0 } else { 200.0 }).resizable(false).frame(bar(DARK, 8)).show(ui, |ui| {
             ui.add_space(8.0);
             let folded = self.menu_folded;
-            let (text, hint) = if folded { ("▶", "메뉴를 펼칩니다.") } else { ("메뉴 접기◀", "메뉴를 접어 화면을 넓게 봅니다.") };
+            let (text, hint) = if folded { ("▶", "메뉴를 펼칩니다.") } else { ("접기◀", "메뉴를 접어 화면을 넓게 봅니다.") };
             ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| if fold_button(ui, text, hint) { self.menu_folded = !folded });
             ui.add_space(4.0);
             for (p, t) in [(Page::Run, "프로파일링 실행"), (Page::History, "결과 조회"), (Page::Settings, "환경설정")] {
