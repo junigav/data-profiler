@@ -406,7 +406,7 @@ impl App {
                 row.set_selected(on);
                 row.col(|ui| toggled = ui.checkbox(&mut on, "").changed());
                 for s in [&t.schema, &t.name, &t.remark] { row.col(|ui| cell(ui, RichText::new(one_line(s)))); }
-                let (_, r) = row.col(|ui| { ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| cell(ui, RichText::new(t.rows.map_or("-".into(), num)))); });
+                let (_, r) = row.col(|ui| right(ui, |ui| cell(ui, RichText::new(t.rows.map_or("-".into(), num)))));
                 r.on_hover_text(match (t.rows, t.rows_at.as_str()) {
                     (None, _) => "저장된 통계가 없습니다.".into(),
                     (_, "") => "통계 기준일을 알 수 없습니다.".into(),
@@ -502,13 +502,13 @@ impl App {
                 .cell_layout(egui::Layout::left_to_right(egui::Align::Center));
             for w in &widths[..widths.len() - 1] { t = t.column(Column::initial(*w).clip(true)) }
             t.column(Column::remainder().at_least(60.0).clip(true))
-                .header(26.0, |mut h| for (_, s) in ["번호", "결과 대상", "테이블 커멘트", "전체 건수", "컬럼 수", "진단 항목"].into_iter().enumerate().filter(|x| show(&x.0)) { h.col(|ui| head(ui, s)); })
+                .header(26.0, |mut h| for (n, s) in ["번호", "결과 대상", "테이블 커멘트", "전체 건수", "컬럼 수", "진단 항목"].into_iter().enumerate().filter(|x| show(&x.0)) { h.col(|ui| if n > 2 { right(ui, |ui| head(ui, s)) } else { head(ui, s) }); })
                 .body(|b| b.rows(24.0, self.reports.len(), |mut row| {
                     let i = row.index();
                     let r = &self.reports[i];
                     row.set_selected(i == self.current);
                     let cells = [num(i as u64 + 1), one_line(&r.source), one_line(&r.comment), num(r.rows), num(r.columns.len() as u64), num(r.issue_count() as u64)];
-                    for (_, s) in cells.into_iter().enumerate().filter(|x| show(&x.0)) { row.col(|ui| cell(ui, RichText::new(s))); }
+                    for (n, s) in cells.into_iter().enumerate().filter(|x| show(&x.0)) { row.col(|ui| if n > 2 { right(ui, |ui| cell(ui, RichText::new(s))) } else { cell(ui, RichText::new(s)) }); }
                     if row.response().clicked() && i != self.current { self.current = i; self.selected = 0 }
                 }));
         });
@@ -618,6 +618,9 @@ fn cell(ui: &mut egui::Ui, t: RichText) {
     ui.add_space(4.0);
     ui.add(egui::Label::new(t.size(12.0)).selectable(false).truncate());
 }
+
+/// 숫자 칸을 오른쪽으로 맞춘다
+fn right(ui: &mut egui::Ui, f: impl FnOnce(&mut egui::Ui)) { ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), f); }
 
 fn detail(ui: &mut egui::Ui, c: Option<&Col>, values: bool) {
     // 선택한 컬럼이 없으면 항목 이름만 보여 준다

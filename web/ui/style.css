@@ -25,6 +25,7 @@ button:disabled{opacity:.5;cursor:default}
 #grid,#hist,#targets{border-collapse:collapse;width:100%;font-size:12px}
 #grid th,#hist th,#targets th{position:sticky;top:0;background:#2d4878;color:#fff;white-space:nowrap;padding:6px 8px;text-align:left;min-width:60px}
 #grid td,#hist td,#targets td{padding:5px 8px;border-bottom:1px solid #e6eaf3;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#targets tr>:nth-last-child(-n+3){text-align:right}
 #grid tbody tr,#targets tbody tr{cursor:pointer}
 #grid tbody tr:nth-child(even),#targets tbody tr:nth-child(even){background:#f8f9fd}
 #grid tbody tr:hover,#targets tbody tr:hover{background:#eef3fc}
