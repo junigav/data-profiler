@@ -8,11 +8,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// DB 종류별 접속 URL 예시
-pub const KINDS: [(&str, &str); 6] = [
+pub const KINDS: [(&str, &str); 8] = [
     ("PostgreSQL", "jdbc:postgresql://호스트:5432/DB이름"),
     ("Oracle", "jdbc:oracle:thin:@//호스트:1521/서비스명"),
     ("Tibero", "jdbc:tibero:thin:@호스트:8629:DB이름"),
-    ("MySQL/MariaDB", "jdbc:mariadb://호스트:3306/DB이름"),
+    ("MySQL", "jdbc:mysql://호스트:3306/DB이름"),
+    ("MariaDB", "jdbc:mariadb://호스트:3306/DB이름"),
+    ("CUBRID", "jdbc:cubrid:호스트:33000:DB이름:::"),
     ("SQL Server", "jdbc:sqlserver://호스트:1433;databaseName=DB이름;encrypt=true"),
     ("기타", "jdbc:"),
 ];

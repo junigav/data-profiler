@@ -123,6 +123,11 @@ public final class Bridge {
         if (!get(q, "user").isEmpty()) p.setProperty("user", env(get(q, "user")));
         if (!get(q, "password").isEmpty()) p.setProperty("password", env(get(q, "password")));
         if (url.startsWith("jdbc:oracle:")) p.setProperty("oracle.net.CONNECT_TIMEOUT", "10000");
+        if (url.startsWith("jdbc:mysql:") || url.startsWith("jdbc:mariadb:")) {
+            // 저장된 값을 그대로 분석하도록 연도를 날짜로, TINYINT(1)을 참/거짓으로 바꾸지 않게 한다. URL에 적은 값이 우선한다.
+            if (!url.contains("yearIsDateType=")) p.setProperty("yearIsDateType", "false");
+            if (!url.contains("tinyInt1isBit=")) p.setProperty("tinyInt1isBit", "false");
+        }
         Connection c = driver.connect(url, p);
         if (c == null) throw new IllegalStateException("접속 URL 형식이 올바르지 않습니다.");
         try { c.setReadOnly(true); } catch (SQLException ignore) { /* 지원하지 않는 드라이버 */ }
@@ -260,8 +265,9 @@ public final class Bridge {
         String db = product(c), want = schema.trim();
         // Oracle과 Tibero는 스키마가 많아 기본으로 접속 계정의 것만 보여 준다
         if (want.isEmpty() && (db.contains("oracle") || db.contains("tibero"))) want = m.getUserName();
-        else if (!want.isEmpty()) want = schemaName(m, want);
+        else if (!want.isEmpty()) want = db.contains("cubrid") ? want.toUpperCase(Locale.ROOT) : schemaName(m, want);
         String owner = want;
+        boolean my = db.contains("mysql") || db.contains("mariadb");
         boolean own = db.contains("oracle") || db.contains("tibero");
         Map<String, String> remarks = !own ? Collections.emptyMap() : comments(c, err, x ->
             dictionary(c, get(q, "fix_korean").equals("true"), x, "SELECT TABLE_NAME, COMMENTS FROM ALL_TAB_COMMENTS WHERE OWNER = ? AND COMMENTS IS NOT NULL", owner));
@@ -275,7 +281,10 @@ public final class Bridge {
                 if (want.isEmpty() ? SYSTEM.contains(s.toUpperCase(Locale.ROOT)) : !s.isEmpty() && !s.equals(want)) continue;
                 String t = r.getString("TABLE_NAME");
                 String[] n = counts.getOrDefault(Arrays.asList(s, t), unknown);
-                row(out, s, t, r.getString("TABLE_TYPE"), clean(own ? remarks.get(t) : r.getString("REMARKS")), n[0], n[1]);
+                String type = r.getString("TABLE_TYPE"), remark = clean(own ? remarks.get(t) : r.getString("REMARKS"));
+                // MySQL과 MariaDB는 뷰의 커멘트 자리에 VIEW라고 적는다
+                if (my && "VIEW".equals(type) && remark.equals("VIEW")) remark = "";
+                row(out, s, t, type, remark, n[0], n[1]);
             }
         }
     }
@@ -292,7 +301,9 @@ public final class Bridge {
             for (int i = 1; i <= m.getColumnCount(); i++) {
                 int t = m.getColumnType(i);
                 boolean skip = t == Types.BLOB || t == Types.BINARY || t == Types.VARBINARY || t == Types.LONGVARBINARY || t == -13
-                    || t == Types.STRUCT || t == Types.REF || t == Types.SQLXML || (t == Types.ARRAY && !db.contains("postgre"));
+                    || t == Types.STRUCT || t == Types.REF || t == Types.SQLXML || (t == Types.ARRAY && !db.contains("postgre"))
+                    // CUBRID 드라이버는 집합형을 글자로 바꾸지 못한다
+                    || (db.contains("cubrid") && String.valueOf(m.getColumnTypeName(i)).toUpperCase(Locale.ROOT).matches("(SET|MULTISET|SEQUENCE|LIST)\\b.*"));
                 if (skip) { skipped.add(m.getColumnLabel(i)); continue; }
                 names.add(m.getColumnLabel(i));
                 types.add(t);
@@ -301,7 +312,7 @@ public final class Bridge {
                 kinds.add(m.getColumnTypeName(i) + (sized ? "(" + p + (m.getScale(i) > 0 ? "," + m.getScale(i) : "") + ")" : ""));
             }
         }
-        if (!skipped.isEmpty()) err.println("NOTE:이진 등 분석할 수 없는 컬럼 제외: " + String.join(", ", skipped));
+        if (!skipped.isEmpty()) err.println("NOTE:이진·집합형 등 분석할 수 없는 컬럼 제외: " + String.join(", ", skipped));
         if (names.isEmpty()) throw new IllegalStateException("분석할 수 있는 컬럼이 없습니다.");
         row(out, names.toArray(new String[0]));
         row(out, kinds.toArray(new String[0]));
@@ -316,7 +327,8 @@ public final class Bridge {
         try (Statement s = c.createStatement(ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY)) {
             running = s;
             // 전체를 메모리에 올리지 않고 나눠 읽는다
-            s.setFetchSize(db.contains("mysql") ? Integer.MIN_VALUE : 1000);
+            // 음수는 MySQL 드라이버에서만 쓴다. MariaDB 드라이버는 MySQL 서버에 접속해도 받지 않는다.
+            s.setFetchSize(c.getMetaData().getDriverName().toLowerCase(Locale.ROOT).contains("mysql") ? Integer.MIN_VALUE : 1000);
             if (max > 0 && max < Integer.MAX_VALUE) s.setMaxRows((int) max + 1);
             try (ResultSet r = s.executeQuery(sql.toString())) {
                 String[] v = new String[names.size()];

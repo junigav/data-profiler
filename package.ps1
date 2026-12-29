@@ -60,7 +60,7 @@ if (-not $Clean) {
         if (-not $Ip) { throw 'Cannot find the IP address of this PC. Use -Ip.' }
         # 접속 주소의 localhost를 이 PC의 IP로 바꾼다. 암호화된 비밀번호는 다른 PC에서 풀 수 없으므로 비운다.
         $t = [IO.File]::ReadAllText($cfg)
-        $t = [regex]::Replace($t, '(?i)(?<=(//|@|HOST\s*=\s*))(localhost|127\.0\.0\.1)(?=[:/)\s])', $Ip)
+        $t = [regex]::Replace($t, '(?i)(?<=(//|@|cubrid:|HOST\s*=\s*))(localhost|127\.0\.0\.1)(?=[:/)\s])', $Ip)
         $t = [regex]::Replace($t, '"dpapi:[0-9a-f]*"', '""')
         [IO.File]::WriteAllText("$stage\config\connections.json", $t)
         Write-Output "HOST localhost -> $Ip"

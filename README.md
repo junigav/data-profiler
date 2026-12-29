@@ -14,7 +14,7 @@ CSV·Excel·텍스트 파일과 DB 테이블(PC 버전)의 컬럼별 품질(빈�
 - 설정과 맞지 않아 표로 나누지 못하는 텍스트는 측정하지 않고 이유와 함께 원문(앞 500줄)을 화면에 표시한다. 원문은 저장하지 않는다.
 - DB는 테이블과 컬럼에 등록된 커멘트를 목록, 결과 화면, Excel·CSV에 함께 보여 준다. 없으면 빈칸이다.
 - 목록 표는 제목을 눌러 정렬한다(숫자는 큰 값부터, 문자는 오름차순부터, 세 번째에 원래 순서). 빈값은 맨 뒤에 두며, 정렬은 화면에만 적용되고 다운로드 파일은 바뀌지 않는다.
-- DB 테이블 목록의 통계건수는 테이블을 세지 않고 DBMS 딕셔너리(Oracle·Tibero `ALL_TABLES`, PostgreSQL `pg_class`, MySQL `INFORMATION_SCHEMA.TABLES`, SQL Server `sys.partitions`)에서 읽는다. 현재 건수와 다를 수 있고, 통계가 없거나 뷰이면 `-`이다.
+- DB 테이블 목록의 통계건수는 테이블을 세지 않고 DBMS 딕셔너리(Oracle·Tibero `ALL_TABLES`, PostgreSQL `pg_class`, MySQL `INFORMATION_SCHEMA.TABLES`, SQL Server `sys.partitions`)에서 읽는다. CUBRID는 저장된 건수가 없어 `-`이다. 현재 건수와 다를 수 있고, 통계가 없거나 뷰이면 `-`이다.
 - 읽기 방법(인코딩, 구분자, 건너뛸 행, 시트, 빈값 글자)은 환경설정 > 파일 읽기에서 바꾼다.
 - 빈 칸, 공백만 있는 값, `NULL`, `\N`은 빈값으로 센다(글자는 설정에서 변경).
 - 빈값을 뺀 값의 90% 이상이 맞으면 그 유형으로 추정하고 나머지를 유형 불일치로 센다.
