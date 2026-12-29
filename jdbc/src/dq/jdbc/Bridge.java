@@ -199,6 +199,61 @@ public final class Bridge {
 
     private static String clean(String s) { return s == null ? "" : s.trim(); }
 
+    /** PostgreSQL은 상속·파티션 테이블을 조회하면 하위 테이블까지 읽으므로 건수도 합산한다. 하나라도 모르면 전체를 모르는 것으로 본다. */
+    private static final String PG_COUNTS =
+        "WITH RECURSIVE t(root, leaf) AS ("
+        + " SELECT c.oid, c.oid FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace"
+        + "  WHERE c.relkind IN ('r', 'p', 'm') AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast') AND (? = '' OR n.nspname = ?)"
+        + " UNION SELECT t.root, i.inhrelid FROM t JOIN pg_catalog.pg_inherits i ON i.inhparent = t.leaf),"
+        + " e AS (SELECT t.root, c.relkind, c.reltuples, CASE WHEN c.relkind = 'p' THEN 0 WHEN c.reltuples > 0 THEN c.reltuples::bigint"
+        + "   WHEN s.n_live_tup > 0 THEN s.n_live_tup WHEN c.relkind IN ('r', 'm') AND pg_catalog.pg_relation_size(c.oid) = 0 THEN 0"
+        + "   WHEN c.reltuples = 0 AND c.relpages > 0 THEN 0 END AS cnt,"
+        + "   GREATEST(s.last_analyze, s.last_autoanalyze, s.last_vacuum, s.last_autovacuum) AS at"
+        + "  FROM t JOIN pg_catalog.pg_class c ON c.oid = t.leaf LEFT JOIN pg_catalog.pg_stat_all_tables s ON s.relid = c.oid)"
+        + " SELECT n.nspname, c.relname, CASE WHEN COUNT(e.cnt) = COUNT(*) THEN SUM(e.cnt) END,"
+        + "  to_char(MIN(CASE WHEN e.relkind <> 'p' AND e.reltuples > 0 THEN e.at END), 'YYYY-MM-DD HH24:MI')"
+        + " FROM e JOIN pg_catalog.pg_class c ON c.oid = e.root JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace GROUP BY n.nspname, c.relname";
+
+    /** DB가 딕셔너리에 저장해 둔 건수와 기준 시각. 테이블을 세지 않으며, 읽지 못해도 목록은 보여 준다. */
+    private static Map<List<String>, String[]> counts(Connection c, String db, String schema, PrintStream err) {
+        String sql;
+        String[] args;
+        if (db.contains("oracle") || db.contains("tibero")) {
+            sql = "SELECT OWNER, TABLE_NAME, NUM_ROWS, TO_CHAR(LAST_ANALYZED, 'YYYY-MM-DD HH24:MI') FROM ALL_TABLES WHERE OWNER = ?";
+            args = new String[]{schema};
+        } else if (db.contains("postgre")) {
+            sql = PG_COUNTS;
+            args = new String[]{schema, schema};
+        } else if (db.contains("mysql") || db.contains("mariadb")) {
+            // 이 드라이버들은 목록의 스키마를 비워 두므로 여기서도 비운다
+            sql = "SELECT '', TABLE_NAME, TABLE_ROWS, NULL FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE <> 'VIEW'";
+            args = new String[0];
+        } else if (db.contains("microsoft sql server")) {
+            sql = "SELECT s.name, t.name, SUM(p.rows), NULL FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id"
+                + " JOIN sys.partitions p ON p.object_id = t.object_id AND p.index_id IN (0, 1) GROUP BY s.name, t.name";
+            args = new String[0];
+        } else return Collections.emptyMap();
+        Map<List<String>, String[]> m = new HashMap<>();
+        try (PreparedStatement s = c.prepareStatement(sql)) {
+            running = s;
+            // 잠금 등으로 늦어지면 건수 없이 목록만 보여 준다
+            s.setQueryTimeout(20);
+            for (int i = 0; i < args.length; i++) s.setString(i + 1, args[i]);
+            s.setFetchSize(1000);
+            try (ResultSet r = s.executeQuery()) {
+                while (r.next()) {
+                    BigDecimal n = r.getBigDecimal(3);
+                    m.put(Arrays.asList(r.getString(1), r.getString(2)), new String[]{n == null ? "" : n.toBigInteger().toString(), clean(r.getString(4))});
+                }
+            }
+        } catch (SQLException e) {
+            m.clear();
+            err.println("NOTE:통계건수를 읽지 못했습니다: " + message(e));
+            try { c.rollback(); } catch (SQLException ignore) { /* 이어지는 조회에서 드러난다 */ }
+        } finally { running = null; }
+        return m;
+    }
+
     private static void tables(Connection c, Map<String, String> q, Writer out, PrintStream err) throws Exception {
         String schema = get(q, "schema");
         DatabaseMetaData m = c.getMetaData();
@@ -210,6 +265,8 @@ public final class Bridge {
         boolean own = db.contains("oracle") || db.contains("tibero");
         Map<String, String> remarks = !own ? Collections.emptyMap() : comments(c, err, x ->
             dictionary(c, get(q, "fix_korean").equals("true"), x, "SELECT TABLE_NAME, COMMENTS FROM ALL_TAB_COMMENTS WHERE OWNER = ? AND COMMENTS IS NOT NULL", owner));
+        Map<List<String>, String[]> counts = counts(c, db, want, err);
+        String[] unknown = {"", ""};
         try (ResultSet r = m.getTables(c.getCatalog(), want.isEmpty() ? null : want, "%", new String[]{"TABLE", "PARTITIONED TABLE", "VIEW", "MATERIALIZED VIEW"})) {
             while (r.next()) {
                 String s = r.getString("TABLE_SCHEM");
@@ -217,7 +274,8 @@ public final class Bridge {
                 // getTables의 스키마는 _와 %가 와일드카드라서 정확히 다시 비교한다
                 if (want.isEmpty() ? SYSTEM.contains(s.toUpperCase(Locale.ROOT)) : !s.isEmpty() && !s.equals(want)) continue;
                 String t = r.getString("TABLE_NAME");
-                row(out, s, t, r.getString("TABLE_TYPE"), clean(own ? remarks.get(t) : r.getString("REMARKS")));
+                String[] n = counts.getOrDefault(Arrays.asList(s, t), unknown);
+                row(out, s, t, r.getString("TABLE_TYPE"), clean(own ? remarks.get(t) : r.getString("REMARKS")), n[0], n[1]);
             }
         }
     }

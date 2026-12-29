@@ -163,6 +163,10 @@ pub struct Table {
     pub schema: String,
     pub name: String,
     pub remark: String,
+    /// DB 딕셔너리에 저장된 건수. 통계가 없거나 뷰이면 None이다.
+    pub rows: Option<u64>,
+    /// 통계 기준 시각. DB가 알려 주지 않으면 빈 값이다.
+    pub rows_at: String,
 }
 impl Table {
     pub fn full(&self) -> String {
@@ -170,10 +174,10 @@ impl Table {
     }
 }
 
-pub fn tables(c: &Conn, pw: &str, cancel: &Cancel) -> Result<Vec<Table>, String> {
-    let (v, _) = call(c, pw, &[("cmd", "tables"), ("schema", &c.schema)], cancel, records)?;
+pub fn tables(c: &Conn, pw: &str, cancel: &Cancel) -> Result<(Vec<Table>, Vec<String>), String> {
+    let (v, notes) = call(c, pw, &[("cmd", "tables"), ("schema", &c.schema)], cancel, records)?;
     let at = |r: &Vec<String>, i: usize| r.get(i).cloned().unwrap_or_default();
-    Ok(v.iter().map(|r| Table { schema: at(r, 0), name: at(r, 1), remark: at(r, 3) }).collect())
+    Ok((v.iter().map(|r| Table { schema: at(r, 0), name: at(r, 1), remark: at(r, 3), rows: at(r, 4).parse().ok(), rows_at: at(r, 5) }).collect(), notes))
 }
 
 pub fn profile(c: &Conn, pw: &str, t: &Table, max: u64, at: &str, cancel: &Cancel, progress: &mut dyn FnMut(u64)) -> Result<Report, String> {
@@ -249,7 +253,7 @@ mod tests {
         let stopper = cancel.clone();
         std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_secs(3)); stopper.stop() });
         let (t0, mut n) = (std::time::Instant::now(), 0);
-        let t = Table { schema: "public".into(), name: std::env::var("DQ_TEST_TABLE").unwrap(), remark: String::new() };
+        let t = Table { schema: "public".into(), name: std::env::var("DQ_TEST_TABLE").unwrap(), remark: String::new(), rows: None, rows_at: String::new() };
         let r = profile(&c, "", &t, 0, "now", &cancel, &mut |k| n = k);
         assert_eq!(r.err().as_deref(), Some("중지했습니다."));
         assert!(t0.elapsed().as_secs() < 6, "{n} {:?}", t0.elapsed());

@@ -26,7 +26,7 @@ enum Page { Run, History, Settings }
 
 /// 작업 스레드가 화면에 보내는 알림
 enum Msg {
-    Tables(Result<Vec<db::Table>, String>),
+    Tables(Result<(Vec<db::Table>, Vec<String>), String>),
     Tested(Result<String, String>),
     Progress(String),
     Done(Box<Report>, Result<PathBuf, String>),
@@ -54,6 +54,8 @@ struct App {
     tables: Vec<db::Table>,
     picked: BTreeSet<usize>,
     filter: String,
+    /// 통계건수 정렬. None이면 이름 순서, Some(true)이면 큰 순서
+    by_rows: Option<bool>,
     job: Option<Job>,
     reports: Vec<Report>,
     /// 텍스트 파일 원문(화면 표시용)
@@ -142,7 +144,7 @@ impl App {
         let mut a = App {
             page: Page::Run, use_db: false, file: None, include_values: false, db_tab: false, file_form: config.file.clone(),
             form: settings::Form::open(&config, 0), config, config_err, conn: 0, passwords: HashMap::new(), tables: vec![], picked: BTreeSet::new(),
-            filter: String::new(), job: None, reports: vec![], raw: None, show_raw: false, current: 0, selected: 0, history: vec![], dir: store::results_dir(),
+            filter: String::new(), by_rows: None, job: None, reports: vec![], raw: None, show_raw: false, current: 0, selected: 0, history: vec![], dir: store::results_dir(),
             msg: "CSV, Excel, 텍스트 파일을 선택하거나 이 창으로 끌어다 놓으세요.".into(), is_err: false, sized: false, folded: false,
             #[cfg(feature = "shot")]
             frames: 0,
@@ -236,7 +238,11 @@ impl App {
         let Some(mut job) = self.job.take() else { return };
         loop {
             match job.rx.try_recv() {
-                Ok(Msg::Tables(Ok(t))) => { self.say(format!("테이블 {}개를 찾았습니다. 선택한 뒤 실행을 누르세요.", num(t.len() as u64))); self.tables = t; return }
+                Ok(Msg::Tables(Ok((t, notes)))) => {
+                    self.say(format!("테이블 {}개를 찾았습니다. 선택한 뒤 실행을 누르세요. {}", num(t.len() as u64), notes.join(" | ")).trim_end().to_string());
+                    self.tables = t;
+                    return;
+                }
                 Ok(Msg::Tested(Ok(m))) => return self.say(format!("접속에 성공했습니다: {m}")),
                 Ok(Msg::Tables(Err(e)) | Msg::Tested(Err(e))) => return self.fail(e),
                 Ok(Msg::Progress(m)) => self.say(m),
@@ -298,6 +304,7 @@ impl App {
         self.tables.clear();
         self.picked.clear();
         self.filter.clear();
+        self.by_rows = None;
         self.folded = false;
         self.reports.clear();
         (self.raw, self.show_raw) = (None, false);
@@ -366,10 +373,14 @@ impl App {
             ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text("테이블 검색").desired_width(f32::INFINITY));
         });
         let want = self.filter.trim().to_lowercase();
-        let shown: Vec<usize> = (0..self.tables.len()).filter(|i| {
+        let mut shown: Vec<usize> = (0..self.tables.len()).filter(|i| {
             let t = &self.tables[*i];
             want.is_empty() || t.full().to_lowercase().contains(&want) || t.remark.to_lowercase().contains(&want)
         }).collect();
+        // 건수를 모르는 테이블은 어느 쪽으로 정렬해도 맨 뒤에 둔다
+        if let Some(desc) = self.by_rows {
+            shown.sort_by_key(|i| self.tables[*i].rows.map_or((true, 0), |n| (false, if desc { u64::MAX - n } else { n })));
+        }
         ui.horizontal(|ui| {
             if ui.button("모두 선택").clicked() { self.picked.extend(&shown) }
             if ui.button("해제").clicked() { self.picked.clear() }
@@ -379,9 +390,14 @@ impl App {
         bar_color(ui);
         TableBuilder::new(ui).id_salt("tables").scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible).striped(true).resizable(true).sense(egui::Sense::click()).auto_shrink(false)
             .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-            .column(Column::exact(24.0)).column(Column::initial(64.0).at_least(40.0).clip(true)).column(Column::initial(150.0).at_least(60.0).clip(true))
-            .column(Column::remainder().at_least(80.0).clip(true))
-            .header(26.0, |mut h| for s in ["", "스키마", "테이블", "테이블 커멘트"] { h.col(|ui| head(ui, s)); })
+            .column(Column::exact(24.0)).column(Column::initial(46.0).at_least(40.0).clip(true)).column(Column::initial(120.0).at_least(60.0).clip(true))
+            .column(Column::remainder().at_least(60.0).clip(true)).column(Column::initial(74.0).at_least(60.0).clip(true))
+            .header(26.0, |mut h| {
+                for s in ["", "스키마", "테이블", "테이블 커멘트"] { h.col(|ui| head(ui, s)); }
+                let (_, r) = h.col(|ui| head(ui, match self.by_rows { None => "통계건수", Some(true) => "통계건수▼", Some(false) => "통계건수▲" }));
+                let r = r.on_hover_text("DB에 저장된 통계의 건수입니다. 현재 건수와 다를 수 있습니다.\n통계가 없거나 뷰이면 -로 표시합니다.\n누르면 큰 순서, 작은 순서, 이름 순서로 바뀝니다.");
+                if r.clicked() { self.by_rows = match self.by_rows { None => Some(true), Some(true) => Some(false), Some(false) => None } }
+            })
             .body(|b| b.rows(24.0, shown.len(), |mut row| {
                 let i = shown[row.index()];
                 let t = &self.tables[i];
@@ -390,6 +406,12 @@ impl App {
                 row.set_selected(on);
                 row.col(|ui| toggled = ui.checkbox(&mut on, "").changed());
                 for s in [&t.schema, &t.name, &t.remark] { row.col(|ui| cell(ui, RichText::new(one_line(s)))); }
+                let (_, r) = row.col(|ui| { ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| cell(ui, RichText::new(t.rows.map_or("-".into(), num)))); });
+                r.on_hover_text(match (t.rows, t.rows_at.as_str()) {
+                    (None, _) => "저장된 통계가 없습니다.".into(),
+                    (_, "") => "통계 기준일을 알 수 없습니다.".into(),
+                    (_, at) => format!("통계 기준일 {at}"),
+                });
                 // 체크박스뿐 아니라 행을 눌러도 선택된다
                 if (toggled || row.response().clicked()) && !self.picked.remove(&i) { self.picked.insert(i); }
             }));
@@ -427,12 +449,14 @@ impl App {
         let r = self.reports.get(self.current).cloned();
         let is_db = r.as_ref().map_or(self.use_db, |r| !r.connection.is_empty());
         if let Some(r) = &r { ui.horizontal_wrapped(|ui| {
+            // 줄 끝의 간격이 화면 폭을 넘으면 아래 버튼이 잘리므로 여유를 둔다
+            ui.set_max_width(ui.available_width() - 16.0);
             for (k, v) in [("대상", r.source.clone()), ("접속", r.connection.clone()), ("실행일시", r.profiled_at.clone()), ("전체 건수", num(r.rows)),
                 ("컬럼 수", r.columns.len().to_string()), ("진단 항목", r.issue_count().to_string()),
                 ("컬럼 수 불일치 행", if r.ragged_rows > 0 { num(r.ragged_rows) } else { String::new() }),
                 ("형식", if r.connection.is_empty() { r.encoding.clone() } else { String::new() }), ("구분자", r.delimiter.clone())] {
                 if v.is_empty() { continue }
-                ui.label(RichText::new(k).color(GRAY));
+                ui.add(egui::Label::new(RichText::new(k).color(GRAY)).extend());
                 ui.label(RichText::new(v).strong());
                 ui.add_space(6.0);
                 // 커멘트가 없는 테이블도 항목은 보여 주고 값만 비운다
@@ -457,7 +481,7 @@ impl App {
         });
         let room = ui.available_width();
         // 칸의 최소 너비를 합친 것보다 좁을 때만 가로로 스크롤한다
-        let wide = room < if is_db { 1274.0 } else { 1146.0 };
+        let wide = room < if is_db { 1268.0 } else { 1139.0 };
         egui::ScrollArea::new([wide, false]).id_salt("grid_x").auto_shrink(false).show(ui, |ui| self.grid(ui, cols, is_db, room));
         if let Some(ext) = save { self.export(ext) }
     }
@@ -495,7 +519,7 @@ impl App {
         // 커멘트는 DB 결과에만 있다
         let show = |n: &usize| is_db || *n != 2;
         let heads = ["번호", "컬럼명", "컬럼 커멘트", "DB유형", "추정유형", "진단", "빈값건수", "빈값률", "고유값수", "유형불일치", "최소길이", "최대길이", "키후보", "대표패턴"];
-        let widths: Vec<(f32, f32)> = [(36.0, 0.0), (120.0, 2.0), (120.0, 2.0), (90.0, 0.5), (64.0, 0.2), (150.0, 3.0), (76.0, 0.2), (54.0, 0.0), (102.0, 0.0), (72.0, 0.2),
+        let widths: Vec<(f32, f32)> = [(36.0, 0.0), (120.0, 2.0), (120.0, 2.0), (90.0, 0.5), (64.0, 0.2), (130.0, 3.0), (76.0, 0.2), (54.0, 0.0), (102.0, 0.0), (72.0, 0.2),
             (62.0, 0.0), (62.0, 0.0), (48.0, 0.0), (90.0, 2.0)].into_iter().enumerate().filter(|x| show(&x.0)).map(|x| x.1).collect();
         let widths = share(room, &widths);
         // 폭이 달라지면 칸 너비를 다시 맞추도록 폭을 표 이름에 넣는다
@@ -575,8 +599,8 @@ fn one_line(s: &str) -> String { s.replace("\r\n", "¶").replace(['\n', '\r'], "
 
 /// 표의 칸 너비. (최소 너비, 남는 폭을 나눠 갖는 비율)을 받아 화면 폭에 맞춘다.
 fn share(room: f32, cols: &[(f32, f32)]) -> Vec<f32> {
-    // 칸 사이 간격 8과 세로 스크롤 막대 자리를 뺀다
-    let left = room - cols.iter().map(|c| c.0 + 8.0).sum::<f32>() - 16.0;
+    // 칸 사이 간격(구분선 포함 약 9)과 세로 스크롤 막대 자리를 뺀다
+    let left = room - cols.iter().map(|c| c.0 + 9.0).sum::<f32>() - 16.0;
     let parts: f32 = cols.iter().map(|c| c.1).sum();
     cols.iter().map(|c| (c.0 + left.max(0.0) * c.1 / parts).floor()).collect()
 }
@@ -659,11 +683,12 @@ fn bars(ui: &mut egui::Ui, title: &str, items: &[Freq], base: u64, empty: &str) 
 }
 
 impl eframe::App for App {
-    /// 화면 시험: 접기 버튼, 결과 대상 3행, 초기화 버튼을 차례로 누른다
+    /// 화면 시험: 통계건수 제목, 접기 버튼, 결과 대상 3행, 초기화 버튼을 차례로 누른다
     #[cfg(feature = "shot")]
     fn raw_input_hook(&mut self, _: &egui::Context, raw: &mut egui::RawInput) {
         if self.file.is_some() || self.page != Page::Run { return }
         let (pos, down) = match self.frames {
+            36 | 42 | 47 => ([560.0, 236.0], true), 37 | 43 | 48 => ([560.0, 236.0], false),
             56 => ([242.0, 167.0], true), 57 => ([242.0, 167.0], false),
             70 => ([400.0, 281.0], true), 72 => ([400.0, 281.0], false),
             104 => ([1160.0, 118.0], true), 106 => ([1160.0, 118.0], false),
@@ -725,7 +750,7 @@ impl eframe::App for App {
                         });
                         return self.result(ui);
                     }
-                    egui::Panel::left("tables").resizable(true).default_size((ui.available_width() * 0.23).clamp(260.0, 390.0)).min_size(260.0)
+                    egui::Panel::left("tables").resizable(true).default_size(418.0).min_size(260.0)
                         .frame(egui::Frame::new().inner_margin(egui::Margin { right: 8, top: 4, ..Default::default() })).show(ui, |ui| self.table_list(ui));
                     egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(egui::Margin { left: 8, ..Default::default() })).show(ui, |ui| self.result(ui));
                 } else {
@@ -787,6 +812,9 @@ impl App {
                 self.current = self.reports.iter().position(|r| r.columns.len() > 6).unwrap_or(0);
                 self.selected = 2;
             }
+            // 통계건수 제목을 세 번 눌러 큰 순서, 작은 순서, 이름 순서로 돌아오는지 본다
+            40 => { std::fs::write("shot_sort.txt", format!("{:?}", self.by_rows)).unwrap(); snap("shot_sort.ppm") }
+            46 | 51 => { let s = std::fs::read_to_string("shot_sort.txt").unwrap(); std::fs::write("shot_sort.txt", format!("{s} {:?}", self.by_rows)).unwrap() }
             55 => snap("shot_db.ppm"),
             75 => std::fs::write("shot_click.txt", format!("folded {} current {} selected {}", self.folded, self.current, self.selected)).unwrap(),
             76 => snap("shot_fold.ppm"),
