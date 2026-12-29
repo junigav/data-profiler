@@ -86,6 +86,15 @@ const oneLine = (s) => s.replace(/\r\n|\r|\n/g, "¶");
 const issueCount = (r) => r.columns.reduce((n, c) => n + c.issues.length, 0);
 const headRow = (table, names) => table.tHead.replaceChildren(names.reduce((tr, n) => (tr.append(el("th", n)), tr), el("tr")));
 
+/* 값의 정렬: 숫자는 오른쪽, 일시와 코드는 가운데, 나머지와 구분이 애매한 값은 왼쪽. 제목은 항상 가운데이다. PC의 cell과 같아야 한다. */
+const ALIGN = Object.fromEntries([["right", ["번호", "전체 건수", "컬럼 수", "진단 항목", "빈값건수", "빈값률", "고유값수", "유형불일치", "최소길이", "최대길이"]],
+  ["center", ["실행일시", "키후보", "열기"]]].flatMap(([k, names]) => names.map((n) => [n, k])));
+const fill = (table, rows) => {
+  const to = [...table.tHead.rows[0].cells].map((h) => ALIGN[h.textContent]);
+  for (const tr of rows) [...tr.cells].forEach((td, i) => to[i] && td.classList.add(to[i]));
+  table.tBodies[0].replaceChildren(...rows);
+};
+
 /* 원문은 화면에만 표시하고 저장하지 않는다 */
 const PEEK = 1 << 20;
 let raw = null;
@@ -109,7 +118,7 @@ function show(list) {
   reports = [].concat(list);
   const db = reports.some((r) => r.connection);
   headRow($("targets"), ["번호", "결과 대상", ...(db ? ["테이블 커멘트"] : []), "전체 건수", "컬럼 수", "진단 항목"]);
-  $("targets").tBodies[0].replaceChildren(...reports.map((r, i) => {
+  fill($("targets"), reports.map((r, i) => {
     const tr = el("tr");
     for (const v of [num(i + 1), oneLine(r.source), ...(db ? [oneLine(r.comment ?? "")] : []), num(r.rows), num(r.columns.length), num(issueCount(r))]) tr.append(el("td", v));
     tr.tabIndex = 0;
@@ -133,7 +142,7 @@ function showReport(n) {
   }));
   $("notes").replaceChildren(...(r?.notes ?? []).map((n) => el("div", "참고: " + n)));
   headRow($("grid"), ["번호", "컬럼명", ...(r?.connection ? ["컬럼 커멘트"] : []), "추정유형", "진단", "빈값건수", "빈값률", "고유값수", "유형불일치", "최소길이", "최대길이", "키후보", "대표패턴"]);
-  $("grid").tBodies[0].replaceChildren(...columns.map((c, i) => {
+  fill($("grid"), columns.map((c, i) => {
     const tr = el("tr");
     for (const v of [i + 1, c.name, ...(r.connection ? [oneLine(c.comment ?? "")] : []), c.kind]) tr.append(el("td", v));
     tr.append(el("td", c.issues.join(" / "), "issue"));
@@ -180,7 +189,7 @@ function bars(title, items, base, empty) {
 function renderHistory() {
   headRow($("hist"), ["실행일시", "대상", "전체 건수", "컬럼 수", "진단 항목", "열기"]);
   const rows = keys().flatMap((k) => { try { return [JSON.parse(localStorage.getItem(k))]; } catch { return []; } });
-  $("hist").tBodies[0].replaceChildren(...rows.map((r) => {
+  fill($("hist"), rows.map((r) => {
     const tr = el("tr"), td = el("td"), b = el("button", "열기", "btn-cont");
     for (const v of [r.profiled_at, r.source, num(r.rows), r.columns.length, issueCount(r)]) tr.append(el("td", v));
     b.onclick = () => { raw = null; show(r); showRaw(false); say("보관된 결과를 열었습니다: " + r.source); };

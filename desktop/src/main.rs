@@ -405,8 +405,8 @@ impl App {
                 let mut toggled = false;
                 row.set_selected(on);
                 row.col(|ui| toggled = ui.checkbox(&mut on, "").changed());
-                for s in [&t.schema, &t.name, &t.remark] { row.col(|ui| cell(ui, RichText::new(one_line(s)))); }
-                let (_, r) = row.col(|ui| right(ui, |ui| cell(ui, RichText::new(t.rows.map_or("-".into(), num)))));
+                for s in [&t.schema, &t.name, &t.remark] { row.col(|ui| cell(ui, "", RichText::new(one_line(s)))); }
+                let (_, r) = row.col(|ui| cell(ui, "통계건수", RichText::new(t.rows.map_or("-".into(), num))));
                 r.on_hover_text(match (t.rows, t.rows_at.as_str()) {
                     (None, _) => "저장된 통계가 없습니다.".into(),
                     (_, "") => "통계 기준일을 알 수 없습니다.".into(),
@@ -495,6 +495,7 @@ impl App {
             let is_db = if self.reports.is_empty() { self.use_db } else { self.reports.iter().any(|r| !r.connection.is_empty()) };
             let show = |n: &usize| is_db || *n != 2;
             let room = ui.available_width();
+            let heads = ["번호", "결과 대상", "테이블 커멘트", "전체 건수", "컬럼 수", "진단 항목"];
             let widths: Vec<(f32, f32)> = [(36.0, 0.0), (200.0, 2.0), (160.0, 2.0), (90.0, 0.3), (60.0, 0.3), (70.0, 0.3)].into_iter().enumerate().filter(|x| show(&x.0)).map(|x| x.1).collect();
             let widths = share(room, &widths);
             bar_color(ui);
@@ -502,13 +503,13 @@ impl App {
                 .cell_layout(egui::Layout::left_to_right(egui::Align::Center));
             for w in &widths[..widths.len() - 1] { t = t.column(Column::initial(*w).clip(true)) }
             t.column(Column::remainder().at_least(60.0).clip(true))
-                .header(26.0, |mut h| for (n, s) in ["번호", "결과 대상", "테이블 커멘트", "전체 건수", "컬럼 수", "진단 항목"].into_iter().enumerate().filter(|x| show(&x.0)) { h.col(|ui| if n > 2 { right(ui, |ui| head(ui, s)) } else { head(ui, s) }); })
+                .header(26.0, |mut h| for (_, s) in heads.into_iter().enumerate().filter(|x| show(&x.0)) { h.col(|ui| head(ui, s)); })
                 .body(|b| b.rows(24.0, self.reports.len(), |mut row| {
                     let i = row.index();
                     let r = &self.reports[i];
                     row.set_selected(i == self.current);
                     let cells = [num(i as u64 + 1), one_line(&r.source), one_line(&r.comment), num(r.rows), num(r.columns.len() as u64), num(r.issue_count() as u64)];
-                    for (n, s) in cells.into_iter().enumerate().filter(|x| show(&x.0)) { row.col(|ui| if n > 2 { right(ui, |ui| cell(ui, RichText::new(s))) } else { cell(ui, RichText::new(s)) }); }
+                    for (n, s) in cells.into_iter().enumerate().filter(|x| show(&x.0)) { row.col(|ui| cell(ui, heads[n], RichText::new(s))); }
                     if row.response().clicked() && i != self.current { self.current = i; self.selected = 0 }
                 }));
         });
@@ -536,8 +537,8 @@ impl App {
                     num(c.type_mismatch), num(c.min_len), num(c.max_len), if c.key_candidate { "Y" } else { "" }.into(),
                     c.patterns.first().map(|p| p.value.clone()).unwrap_or_default()];
                 for (n, s) in cells.into_iter().enumerate().filter(|x| show(&x.0)) {
-                    if n == 5 { row.col(|ui| cell(ui, RichText::new(c.issues.join(" / ")).color(RED))); }
-                    row.col(|ui| cell(ui, RichText::new(one_line(&s))));
+                    if n == 5 { row.col(|ui| cell(ui, "진단", RichText::new(c.issues.join(" / ")).color(RED))); }
+                    row.col(|ui| cell(ui, heads[if n < 5 { n } else { n + 1 }], RichText::new(one_line(&s))));
                 }
                 if row.response().clicked() { self.selected = i }
             }));
@@ -560,16 +561,21 @@ impl App {
             ui.vertical_centered(|ui| ui.label(RichText::new("보관된 결과가 없습니다.").color(GRAY)));
         } else {
             let room = ui.available_width();
+            let heads = ["실행일시", "접속", "대상", "테이블 커멘트", "전체 건수", "컬럼 수", "진단 항목", "파일명", "열기"];
             let widths = share(room, &[(130.0, 0.0), (110.0, 1.0), (150.0, 2.0), (110.0, 2.0), (80.0, 0.2), (56.0, 0.2), (64.0, 0.2), (180.0, 3.0), (64.0, 0.0)]);
             let mut t = TableBuilder::new(ui).id_salt(("history", room as i32)).striped(true).resizable(true).auto_shrink(false)
                 .cell_layout(egui::Layout::left_to_right(egui::Align::Center));
             for w in &widths[..8] { t = t.column(Column::initial(*w).clip(true)) }
-            t.column(Column::remainder()).header(26.0, |mut h| for s in ["실행일시", "접속", "대상", "테이블 커멘트", "전체 건수", "컬럼 수", "진단 항목", "파일명", "열기"] { h.col(|ui| head(ui, s)); })
+            t.column(Column::remainder()).header(26.0, |mut h| for s in heads { h.col(|ui| head(ui, s)); })
                 .body(|b| b.rows(28.0, self.history.len(), |mut row| {
                     let it = &self.history[row.index()];
-                    for s in [it.at.clone(), it.connection.clone(), it.source.clone(), one_line(&it.comment), num(it.rows), it.columns.to_string(), it.issues.to_string(),
-                        it.path.file_name().unwrap_or_default().to_string_lossy().into_owned()] { row.col(|ui| cell(ui, RichText::new(s))); }
-                    row.col(|ui| if button(ui, true, "열기", GRAY) { open = Some(it.path.clone()) });
+                    for (s, h) in [it.at.clone(), it.connection.clone(), it.source.clone(), one_line(&it.comment), num(it.rows), it.columns.to_string(), it.issues.to_string(),
+                        it.path.file_name().unwrap_or_default().to_string_lossy().into_owned()].into_iter().zip(heads) { row.col(|ui| cell(ui, h, RichText::new(s))); }
+                    row.col(|ui| {
+                        // 버튼 너비(약 46)를 빼고 남는 폭의 절반을 띄워 가운데에 둔다
+                        ui.add_space(((ui.available_width() - 46.0) / 2.0).max(0.0));
+                        if button(ui, true, "열기", GRAY) { open = Some(it.path.clone()) }
+                    });
                 }));
         }
         if let Some(p) = open { self.open_report(&p) }
@@ -610,17 +616,24 @@ fn bar_color(ui: &mut egui::Ui) { ui.visuals_mut().widgets.inactive.fg_stroke.co
 
 fn head(ui: &mut egui::Ui, s: &str) {
     ui.painter().rect_filled(ui.max_rect().expand2(egui::vec2(4.0, 0.0)), 0.0, NAVY);
-    ui.add_space(4.0);
-    ui.add(egui::Label::new(RichText::new(s).size(12.0).color(Color32::WHITE)).selectable(false).truncate());
+    // 제목은 값의 정렬과 관계없이 항상 가운데에 둔다
+    ui.with_layout(egui::Layout::centered_and_justified(egui::Direction::LeftToRight), |ui|
+        ui.add(egui::Label::new(RichText::new(s).size(12.0).color(Color32::WHITE)).selectable(false).truncate()));
 }
 
-fn cell(ui: &mut egui::Ui, t: RichText) {
-    ui.add_space(4.0);
-    ui.add(egui::Label::new(t.size(12.0)).selectable(false).truncate());
+/// 표의 값. 제목에 따라 숫자는 오른쪽, 일시와 코드는 가운데, 나머지와 구분이 애매한 값은 왼쪽으로 맞춘다. 웹의 ALIGN과 같아야 한다.
+fn cell(ui: &mut egui::Ui, title: &str, t: RichText) {
+    use egui::{Align::Center, Direction::LeftToRight, Layout};
+    let layout = match title {
+        "번호" | "통계건수" | "전체 건수" | "컬럼 수" | "진단 항목" | "빈값건수" | "빈값률" | "고유값수" | "유형불일치" | "최소길이" | "최대길이" => Layout::right_to_left(Center),
+        "실행일시" | "키후보" => Layout::centered_and_justified(LeftToRight),
+        _ => Layout::left_to_right(Center),
+    };
+    ui.with_layout(layout, |ui| {
+        if !layout.main_justify { ui.add_space(4.0) }
+        ui.add(egui::Label::new(t.size(12.0)).selectable(false).truncate());
+    });
 }
-
-/// 숫자 칸을 오른쪽으로 맞춘다
-fn right(ui: &mut egui::Ui, f: impl FnOnce(&mut egui::Ui)) { ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), f); }
 
 fn detail(ui: &mut egui::Ui, c: Option<&Col>, values: bool) {
     // 선택한 컬럼이 없으면 항목 이름만 보여 준다
