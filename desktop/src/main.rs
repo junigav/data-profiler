@@ -459,10 +459,10 @@ impl App {
                 ui.add(egui::Label::new(RichText::new(k).color(GRAY)).extend());
                 ui.label(RichText::new(v).strong());
                 ui.add_space(6.0);
-                // 커멘트가 없는 테이블도 항목은 보여 주고 값만 비운다
+                // 커멘트가 없는 테이블도 항목은 보여 주고 값만 비운다. 줄바꿈 배치에서 빈 글자를 그리면 다음 항목이 줄 처음부터 겹쳐 그려진다.
                 if k == "대상" && is_db {
                     ui.label(RichText::new("테이블 커멘트").color(GRAY));
-                    ui.label(RichText::new(one_line(&r.comment)).strong());
+                    if !r.comment.is_empty() { ui.label(RichText::new(one_line(&r.comment)).strong()); }
                     ui.add_space(6.0);
                 }
             }
