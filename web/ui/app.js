@@ -47,6 +47,7 @@ $("btn-reset").onclick = () => {
   $("file").value = "";
   $("values").checked = false;
   raw = null;
+  $("targets").sort = $("grid").sort = null;
   show([]);
   showRaw(false);
   say("화면을 초기화했습니다. 보관된 결과는 결과 조회에서 볼 수 있습니다.");
@@ -84,7 +85,17 @@ const distinct = (c) => num(c.distinct) + (c.distinct_capped ? " 이상" : "");
 const rate = (c) => (c.rows ? (c.nulls * 100) / c.rows : 0).toFixed(1) + "%";
 const oneLine = (s) => s.replace(/\r\n|\r|\n/g, "¶");
 const issueCount = (r) => r.columns.reduce((n, c) => n + c.issues.length, 0);
-const headRow = (table, names) => table.tHead.replaceChildren(names.reduce((tr, n) => (tr.append(el("th", n)), tr), el("tr")));
+/* 제목을 누르거나 Enter를 치면 정렬한다. 화살표는 aria-sort에 따라 CSS가 그린다. */
+const headRow = (table, names) => table.tHead.replaceChildren(names.reduce((tr, n) => {
+  const th = el("th", n);
+  if (n !== "열기") {
+    th.tabIndex = 0;
+    th.onclick = () => { table.sort = nextSort(table.sort, n); arrange(table); };
+    th.onkeydown = (e) => { if (e.key === "Enter") th.onclick(); };
+  }
+  tr.append(th);
+  return tr;
+}, el("tr")));
 
 /* 값의 정렬: 숫자는 오른쪽, 일시와 코드는 가운데, 나머지와 구분이 애매한 값은 왼쪽. 제목은 항상 가운데이다. PC의 cell과 같아야 한다. */
 const ALIGN = Object.fromEntries([["right", ["번호", "전체 건수", "컬럼 수", "진단 항목", "빈값건수", "빈값률", "고유값수", "유형불일치", "최소길이", "최대길이"]],
@@ -92,8 +103,31 @@ const ALIGN = Object.fromEntries([["right", ["번호", "전체 건수", "컬럼 
 const fill = (table, rows) => {
   const to = [...table.tHead.rows[0].cells].map((h) => ALIGN[h.textContent]);
   for (const tr of rows) [...tr.cells].forEach((td, i) => to[i] && td.classList.add(to[i]));
-  table.tBodies[0].replaceChildren(...rows);
+  /* 정렬해도 원래 몇 번째 행인지 알 수 있게 한다 */
+  rows.forEach((tr, i) => (tr.n = i));
+  table.all = rows;
+  arrange(table);
 };
+
+/* 숫자는 큰 값부터, 번호와 문자는 앞 순서부터 시작하고 세 번째에 원래 순서로 돌아온다. PC의 next_sort, arrange와 같아야 한다. */
+function nextSort(now, name) {
+  const first = ALIGN[name] === "right" && name !== "번호";
+  if (now?.name !== name) return { name, desc: first };
+  return now.desc === first ? { name, desc: !first } : null;
+}
+function arrange(table) {
+  const heads = [...table.tHead.rows[0].cells], at = heads.findIndex((h) => h.textContent === table.sort?.name), desc = table.sort?.desc;
+  heads.forEach((h, i) => (i === at ? h.setAttribute("aria-sort", desc ? "descending" : "ascending") : h.removeAttribute("aria-sort")));
+  let rows = table.all;
+  if (at >= 0) {
+    const number = ALIGN[table.sort.name] === "right";
+    /* 화면에서 반올림한 값은 td.key에 원래 값을 둔다. 빈값은 어느 방향이든 맨 뒤에 둔다. */
+    const key = (td) => td.key ?? (number ? Number(td.textContent.replace(/[^0-9.]/g, "")) : td.textContent.trim().toLowerCase());
+    rows = rows.map((tr) => [key(tr.cells[at]), tr])
+      .sort(([a], [b]) => (a === b ? 0 : a === "" ? 1 : b === "" ? -1 : (a < b ? -1 : 1) * (desc ? -1 : 1))).map((x) => x[1]);
+  }
+  table.tBodies[0].replaceChildren(...rows);
+}
 
 /* 원문은 화면에만 표시하고 저장하지 않는다 */
 const PEEK = 1 << 20;
@@ -134,7 +168,7 @@ function showReport(n) {
   /* 결과가 없어도 결과 대상, 컬럼 표, 상세의 제목은 항상 보여 준다 */
   const r = reports[n], columns = r?.columns ?? [];
   selected = 0;
-  [...$("targets").tBodies[0].rows].forEach((tr, i) => tr.classList.toggle("on", i === n));
+  [...$("targets").tBodies[0].rows].forEach((tr) => tr.classList.toggle("on", tr.n === n));
   showPage("run");
   $("summary").replaceChildren(...(!r ? [] : [["대상", r.source], ...(r.connection ? [["테이블 커멘트", r.comment || " "]] : []), ["실행일시", r.profiled_at], ["전체 건수", num(r.rows)], ["컬럼 수", r.columns.length],
     ["진단 항목", issueCount(r)], ["컬럼 수 불일치 행", r.ragged_rows ? num(r.ragged_rows) : ""], ["형식", r.encoding], ["구분자", r.delimiter]]).filter(([, v]) => v !== "").map(([k, v]) => {
@@ -147,6 +181,7 @@ function showReport(n) {
     for (const v of [i + 1, c.name, ...(r.connection ? [oneLine(c.comment ?? "")] : []), c.kind]) tr.append(el("td", v));
     tr.append(el("td", c.issues.join(" / "), "issue"));
     for (const v of [num(c.nulls), rate(c), distinct(c), num(c.type_mismatch), num(c.min_len), num(c.max_len), c.key_candidate ? "Y" : "", oneLine(c.patterns[0]?.value ?? "")]) tr.append(el("td", v));
+    [...tr.cells].at(-7).key = c.rows ? c.nulls / c.rows : 0;
     tr.tabIndex = 0;
     tr.onclick = () => select(i);
     tr.onkeydown = (e) => { if (e.key === "Enter") select(i); };
@@ -158,7 +193,7 @@ function showReport(n) {
 
 function select(i) {
   selected = i;
-  [...$("grid").tBodies[0].rows].forEach((tr, n) => tr.classList.toggle("on", n === i));
+  [...$("grid").tBodies[0].rows].forEach((tr) => tr.classList.toggle("on", tr.n === i));
   const report = reports[current], c = report?.columns[i], info = el("div"), t = el("table", undefined, "kv");
   /* 선택한 컬럼이 없으면 항목 이름만 보여 준다 */
   const v = (f) => (c ? f() : "");

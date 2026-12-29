@@ -54,8 +54,11 @@ struct App {
     tables: Vec<db::Table>,
     picked: BTreeSet<usize>,
     filter: String,
-    /// 통계건수 정렬. None이면 이름 순서, Some(true)이면 큰 순서
-    by_rows: Option<bool>,
+    /// 표마다 따로 기억하는 정렬: 테이블 목록, 결과 대상, 컬럼 표, 결과 조회
+    sort_tables: Sort,
+    sort_targets: Sort,
+    sort_grid: Sort,
+    sort_history: Sort,
     job: Option<Job>,
     reports: Vec<Report>,
     /// 텍스트 파일 원문(화면 표시용)
@@ -144,7 +147,7 @@ impl App {
         let mut a = App {
             page: Page::Run, use_db: false, file: None, include_values: false, db_tab: false, file_form: config.file.clone(),
             form: settings::Form::open(&config, 0), config, config_err, conn: 0, passwords: HashMap::new(), tables: vec![], picked: BTreeSet::new(),
-            filter: String::new(), by_rows: None, job: None, reports: vec![], raw: None, show_raw: false, current: 0, selected: 0, history: vec![], dir: store::results_dir(),
+            filter: String::new(), sort_tables: None, sort_targets: None, sort_grid: None, sort_history: None, job: None, reports: vec![], raw: None, show_raw: false, current: 0, selected: 0, history: vec![], dir: store::results_dir(),
             msg: "CSV, Excel, 텍스트 파일을 선택하거나 이 창으로 끌어다 놓으세요.".into(), is_err: false, sized: false, folded: false,
             #[cfg(feature = "shot")]
             frames: 0,
@@ -304,7 +307,7 @@ impl App {
         self.tables.clear();
         self.picked.clear();
         self.filter.clear();
-        self.by_rows = None;
+        (self.sort_tables, self.sort_targets, self.sort_grid) = (None, None, None);
         self.folded = false;
         self.reports.clear();
         (self.raw, self.show_raw) = (None, false);
@@ -373,14 +376,14 @@ impl App {
             ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text("테이블 검색").desired_width(f32::INFINITY));
         });
         let want = self.filter.trim().to_lowercase();
-        let mut shown: Vec<usize> = (0..self.tables.len()).filter(|i| {
+        let shown: Vec<usize> = (0..self.tables.len()).filter(|i| {
             let t = &self.tables[*i];
             want.is_empty() || t.full().to_lowercase().contains(&want) || t.remark.to_lowercase().contains(&want)
         }).collect();
-        // 건수를 모르는 테이블은 어느 쪽으로 정렬해도 맨 뒤에 둔다
-        if let Some(desc) = self.by_rows {
-            shown.sort_by_key(|i| self.tables[*i].rows.map_or((true, 0), |n| (false, if desc { u64::MAX - n } else { n })));
-        }
+        let shown = arrange(shown, self.sort_tables, |i, title| {
+            let t = &self.tables[i];
+            match title { "스키마" => Key::text(&t.schema), "테이블" => Key::text(&t.name), "테이블 커멘트" => Key::text(&t.remark), _ => t.rows.map_or(Key::Blank, |n| Key::Num(n as f64)) }
+        });
         ui.horizontal(|ui| {
             if ui.button("모두 선택").clicked() { self.picked.extend(&shown) }
             if ui.button("해제").clicked() { self.picked.clear() }
@@ -390,13 +393,12 @@ impl App {
         bar_color(ui);
         TableBuilder::new(ui).id_salt("tables").scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible).striped(true).resizable(true).sense(egui::Sense::click()).auto_shrink(false)
             .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-            .column(Column::exact(24.0)).column(Column::initial(46.0).at_least(40.0).clip(true)).column(Column::initial(120.0).at_least(60.0).clip(true))
+            .column(Column::exact(24.0)).column(Column::initial(50.0).at_least(40.0).clip(true)).column(Column::initial(116.0).at_least(60.0).clip(true))
             .column(Column::remainder().at_least(60.0).clip(true)).column(Column::initial(74.0).at_least(60.0).clip(true))
             .header(26.0, |mut h| {
-                for s in ["", "스키마", "테이블", "테이블 커멘트"] { h.col(|ui| head(ui, s)); }
-                let (_, r) = h.col(|ui| head(ui, match self.by_rows { None => "통계건수", Some(true) => "통계건수▼", Some(false) => "통계건수▲" }));
-                let r = r.on_hover_text("DB에 저장된 통계의 건수입니다. 현재 건수와 다를 수 있습니다.\n통계가 없거나 뷰이면 -로 표시합니다.\n누르면 큰 순서, 작은 순서, 이름 순서로 바뀝니다.");
-                if r.clicked() { self.by_rows = match self.by_rows { None => Some(true), Some(true) => Some(false), Some(false) => None } }
+                h.col(|ui| head(ui, ""));
+                for s in ["스키마", "테이블", "테이블 커멘트"] { sort_head(&mut h, s, &mut self.sort_tables); }
+                sort_head(&mut h, "통계건수", &mut self.sort_tables).on_hover_text("DB에 저장된 통계의 건수입니다. 현재 건수와 다를 수 있습니다.\n통계가 없거나 뷰이면 -로 표시합니다.");
             })
             .body(|b| b.rows(24.0, shown.len(), |mut row| {
                 let i = shown[row.index()];
@@ -498,14 +500,21 @@ impl App {
             let heads = ["번호", "결과 대상", "테이블 커멘트", "전체 건수", "컬럼 수", "진단 항목"];
             let widths: Vec<(f32, f32)> = [(36.0, 0.0), (200.0, 2.0), (160.0, 2.0), (90.0, 0.3), (60.0, 0.3), (70.0, 0.3)].into_iter().enumerate().filter(|x| show(&x.0)).map(|x| x.1).collect();
             let widths = share(room, &widths);
+            let order = arrange((0..self.reports.len()).collect(), self.sort_targets, |i, title| {
+                let r = &self.reports[i];
+                match title {
+                    "결과 대상" => Key::text(&r.source), "테이블 커멘트" => Key::text(&r.comment), "전체 건수" => Key::Num(r.rows as f64),
+                    "컬럼 수" => Key::Num(r.columns.len() as f64), "진단 항목" => Key::Num(r.issue_count() as f64), _ => Key::Num(i as f64),
+                }
+            });
             bar_color(ui);
             let mut t = TableBuilder::new(ui).id_salt(("targets", is_db, room as i32)).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible).min_scrolled_height(0.0).striped(true).resizable(true).sense(egui::Sense::click()).auto_shrink(false)
                 .cell_layout(egui::Layout::left_to_right(egui::Align::Center));
             for w in &widths[..widths.len() - 1] { t = t.column(Column::initial(*w).clip(true)) }
             t.column(Column::remainder().at_least(60.0).clip(true))
-                .header(26.0, |mut h| for (_, s) in heads.into_iter().enumerate().filter(|x| show(&x.0)) { h.col(|ui| head(ui, s)); })
+                .header(26.0, |mut h| for (_, s) in heads.into_iter().enumerate().filter(|x| show(&x.0)) { sort_head(&mut h, s, &mut self.sort_targets); })
                 .body(|b| b.rows(24.0, self.reports.len(), |mut row| {
-                    let i = row.index();
+                    let i = order[row.index()];
                     let r = &self.reports[i];
                     row.set_selected(i == self.current);
                     let cells = [num(i as u64 + 1), one_line(&r.source), one_line(&r.comment), num(r.rows), num(r.columns.len() as u64), num(r.issue_count() as u64)];
@@ -523,14 +532,23 @@ impl App {
         let widths: Vec<(f32, f32)> = [(36.0, 0.0), (120.0, 2.0), (120.0, 2.0), (90.0, 0.5), (64.0, 0.2), (130.0, 3.0), (76.0, 0.2), (54.0, 0.0), (102.0, 0.0), (72.0, 0.2),
             (62.0, 0.0), (62.0, 0.0), (48.0, 0.0), (90.0, 2.0)].into_iter().enumerate().filter(|x| show(&x.0)).map(|x| x.1).collect();
         let widths = share(room, &widths);
+        let order = arrange((0..cols.len()).collect(), self.sort_grid, |i, title| {
+            let c = &cols[i];
+            match title {
+                "컬럼명" => Key::text(&c.name), "컬럼 커멘트" => Key::text(&c.comment), "DB유형" => Key::text(&c.db_type), "추정유형" => Key::text(&c.kind),
+                "진단" => Key::text(&c.issues.join(" / ")), "빈값건수" => Key::Num(c.nulls as f64), "빈값률" => Key::Num(c.null_rate()), "고유값수" => Key::Num(c.distinct as f64),
+                "유형불일치" => Key::Num(c.type_mismatch as f64), "최소길이" => Key::Num(c.min_len as f64), "최대길이" => Key::Num(c.max_len as f64),
+                "키후보" => Key::text(if c.key_candidate { "Y" } else { "" }), "대표패턴" => Key::text(c.patterns.first().map_or("", |p| &p.value)), _ => Key::Num(i as f64),
+            }
+        });
         // 폭이 달라지면 칸 너비를 다시 맞추도록 폭을 표 이름에 넣는다
         bar_color(ui);
         let mut t = TableBuilder::new(ui).id_salt(("grid", is_db, room as i32)).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible).min_scrolled_height(0.0).striped(true).resizable(true).sense(egui::Sense::click()).auto_shrink(false)
             .cell_layout(egui::Layout::left_to_right(egui::Align::Center));
         for w in &widths[..widths.len() - 1] { t = t.column(Column::initial(*w).clip(true)) }
-        t.column(Column::remainder().at_least(90.0).clip(true)).header(26.0, |mut h| for (_, s) in heads.into_iter().enumerate().filter(|x| show(&x.0)) { h.col(|ui| head(ui, s)); })
+        t.column(Column::remainder().at_least(90.0).clip(true)).header(26.0, |mut h| for (_, s) in heads.into_iter().enumerate().filter(|x| show(&x.0)) { sort_head(&mut h, s, &mut self.sort_grid); })
             .body(|b| b.rows(24.0, cols.len(), |mut row| {
-                let i = row.index();
+                let i = order[row.index()];
                 let c = &cols[i];
                 row.set_selected(i == self.selected);
                 let cells = [(i + 1).to_string(), c.name.clone(), c.comment.clone(), c.db_type.clone(), c.kind.clone(), num(c.nulls), format!("{:.1}%", c.null_rate()), distinct(c),
@@ -563,12 +581,23 @@ impl App {
             let room = ui.available_width();
             let heads = ["실행일시", "접속", "대상", "테이블 커멘트", "전체 건수", "컬럼 수", "진단 항목", "파일명", "열기"];
             let widths = share(room, &[(130.0, 0.0), (110.0, 1.0), (150.0, 2.0), (110.0, 2.0), (80.0, 0.2), (56.0, 0.2), (64.0, 0.2), (180.0, 3.0), (64.0, 0.0)]);
-            let mut t = TableBuilder::new(ui).id_salt(("history", room as i32)).striped(true).resizable(true).auto_shrink(false)
+            let order = arrange((0..self.history.len()).collect(), self.sort_history, |i, title| {
+                let it = &self.history[i];
+                match title {
+                    "실행일시" => Key::text(&it.at), "접속" => Key::text(&it.connection), "대상" => Key::text(&it.source), "테이블 커멘트" => Key::text(&it.comment),
+                    "전체 건수" => Key::Num(it.rows as f64), "컬럼 수" => Key::Num(it.columns as f64), "진단 항목" => Key::Num(it.issues as f64),
+                    _ => Key::text(&it.path.file_name().unwrap_or_default().to_string_lossy()),
+                }
+            });
+            let mut t = TableBuilder::new(ui).id_salt(("history", room as i32)).striped(true).resizable(true).sense(egui::Sense::click()).auto_shrink(false)
                 .cell_layout(egui::Layout::left_to_right(egui::Align::Center));
             for w in &widths[..8] { t = t.column(Column::initial(*w).clip(true)) }
-            t.column(Column::remainder()).header(26.0, |mut h| for s in heads { h.col(|ui| head(ui, s)); })
+            t.column(Column::remainder()).header(26.0, |mut h| {
+                for s in &heads[..8] { sort_head(&mut h, s, &mut self.sort_history); }
+                h.col(|ui| head(ui, heads[8]));
+            })
                 .body(|b| b.rows(28.0, self.history.len(), |mut row| {
-                    let it = &self.history[row.index()];
+                    let it = &self.history[order[row.index()]];
                     for (s, h) in [it.at.clone(), it.connection.clone(), it.source.clone(), one_line(&it.comment), num(it.rows), it.columns.to_string(), it.issues.to_string(),
                         it.path.file_name().unwrap_or_default().to_string_lossy().into_owned()].into_iter().zip(heads) { row.col(|ui| cell(ui, h, RichText::new(s))); }
                     row.col(|ui| {
@@ -614,6 +643,50 @@ fn share(room: f32, cols: &[(f32, f32)]) -> Vec<f32> {
 /// 표의 스크롤 막대 색. 부르는 화면 영역 안에만 적용된다.
 fn bar_color(ui: &mut egui::Ui) { ui.visuals_mut().widgets.inactive.fg_stroke.color = Color32::from_rgb(0x6b, 0x7f, 0xa3) }
 
+/// 표의 정렬 상태. (제목, 내림차순 여부)이며 None이면 원래 순서이다.
+type Sort = Option<(&'static str, bool)>;
+
+/// 정렬에 쓰는 값. 화면에 보이는 글자가 아니라 원래 값으로 비교한다.
+#[derive(PartialEq, PartialOrd)]
+enum Key { Num(f64), Text(String), Blank }
+impl Key {
+    fn text(s: &str) -> Key { if s.trim().is_empty() { Key::Blank } else { Key::Text(s.to_lowercase()) } }
+}
+
+/// 숫자를 담는 제목인지 여부. 정렬 방향과 값의 맞춤에 함께 쓴다.
+fn is_number(title: &str) -> bool {
+    matches!(title, "번호" | "통계건수" | "전체 건수" | "컬럼 수" | "진단 항목" | "빈값건수" | "빈값률" | "고유값수" | "유형불일치" | "최소길이" | "최대길이")
+}
+
+/// 제목을 누를 때마다 바뀌는 정렬. 숫자는 큰 값부터, 번호와 문자는 앞 순서부터 시작하고 세 번째에 원래 순서로 돌아온다. 웹의 nextSort와 같아야 한다.
+fn next_sort(now: Sort, title: &'static str) -> Sort {
+    let first = is_number(title) && title != "번호";
+    match now {
+        Some((t, desc)) if t == title => (desc == first).then_some((title, !desc)),
+        _ => Some((title, first)),
+    }
+}
+
+/// 정렬한 행 순서. 빈값은 어느 방향이든 맨 뒤에 두고, 값이 같으면 원래 순서를 지킨다.
+fn arrange(rows: Vec<usize>, sort: Sort, key: impl Fn(usize, &str) -> Key) -> Vec<usize> {
+    use std::cmp::Ordering::Equal;
+    let Some((title, desc)) = sort else { return rows };
+    let mut v: Vec<_> = rows.into_iter().map(|i| (key(i, title), i)).collect();
+    v.sort_by(|(a, _), (b, _)| {
+        let o = a.partial_cmp(b).unwrap_or(Equal);
+        if desc && *a != Key::Blank && *b != Key::Blank { o.reverse() } else { o }
+    });
+    v.into_iter().map(|x| x.1).collect()
+}
+
+/// 누르면 정렬되는 제목
+fn sort_head(h: &mut egui_extras::TableRow<'_, '_>, title: &'static str, sort: &mut Sort) -> egui::Response {
+    let mark = match *sort { Some((t, desc)) if t == title => if desc { "▼" } else { "▲" }, _ => "" };
+    let (_, r) = h.col(|ui| head(ui, &format!("{title}{mark}")));
+    if r.clicked() { *sort = next_sort(*sort, title) }
+    r.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 fn head(ui: &mut egui::Ui, s: &str) {
     ui.painter().rect_filled(ui.max_rect().expand2(egui::vec2(4.0, 0.0)), 0.0, NAVY);
     // 제목은 값의 정렬과 관계없이 항상 가운데에 둔다
@@ -625,7 +698,7 @@ fn head(ui: &mut egui::Ui, s: &str) {
 fn cell(ui: &mut egui::Ui, title: &str, t: RichText) {
     use egui::{Align::Center, Direction::LeftToRight, Layout};
     let layout = match title {
-        "번호" | "통계건수" | "전체 건수" | "컬럼 수" | "진단 항목" | "빈값건수" | "빈값률" | "고유값수" | "유형불일치" | "최소길이" | "최대길이" => Layout::right_to_left(Center),
+        t if is_number(t) => Layout::right_to_left(Center),
         "실행일시" | "키후보" => Layout::centered_and_justified(LeftToRight),
         _ => Layout::left_to_right(Center),
     };
@@ -702,12 +775,15 @@ impl eframe::App for App {
     /// 화면 시험: 통계건수 제목, 접기 버튼, 결과 대상 3행, 초기화 버튼을 차례로 누른다
     #[cfg(feature = "shot")]
     fn raw_input_hook(&mut self, _: &egui::Context, raw: &mut egui::RawInput) {
-        if self.file.is_some() || self.page != Page::Run { return }
+        if self.file.is_some() || self.page == Page::Settings { return }
         let (pos, down) = match self.frames {
             36 | 42 | 47 => ([560.0, 236.0], true), 37 | 43 | 48 => ([560.0, 236.0], false),
             56 => ([242.0, 167.0], true), 57 => ([242.0, 167.0], false),
             70 => ([400.0, 281.0], true), 72 => ([400.0, 281.0], false),
-            104 => ([1160.0, 118.0], true), 106 => ([1160.0, 118.0], false),
+            // 컬럼 표의 고유값수, 결과 대상의 전체 건수, 결과 조회의 대상 제목
+            78 => ([1338.0, 346.0], true), 79 => ([1338.0, 346.0], false), 81 => ([1530.0, 194.0], true), 82 => ([1530.0, 194.0], false),
+            94 => ([650.0, 160.0], true), 95 => ([650.0, 160.0], false),
+            112 => ([1160.0, 118.0], true), 114 => ([1160.0, 118.0], false),
             _ => return,
         };
         raw.events.push(egui::Event::PointerMoved(pos.into()));
@@ -766,7 +842,7 @@ impl eframe::App for App {
                         });
                         return self.result(ui);
                     }
-                    egui::Panel::left("tables").resizable(true).default_size(418.0).min_size(260.0)
+                    egui::Panel::left("tables").resizable(true).default_size(422.0).min_size(260.0)
                         .frame(egui::Frame::new().inner_margin(egui::Margin { right: 8, top: 4, ..Default::default() })).show(ui, |ui| self.table_list(ui));
                     egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(egui::Margin { left: 8, ..Default::default() })).show(ui, |ui| self.result(ui));
                 } else {
@@ -829,17 +905,40 @@ impl App {
                 self.selected = 2;
             }
             // 통계건수 제목을 세 번 눌러 큰 순서, 작은 순서, 이름 순서로 돌아오는지 본다
-            40 => { std::fs::write("shot_sort.txt", format!("{:?}", self.by_rows)).unwrap(); snap("shot_sort.ppm") }
-            46 | 51 => { let s = std::fs::read_to_string("shot_sort.txt").unwrap(); std::fs::write("shot_sort.txt", format!("{s} {:?}", self.by_rows)).unwrap() }
+            40 => { std::fs::write("shot_sort.txt", format!("{:?}", self.sort_tables)).unwrap(); snap("shot_sort.ppm") }
+            46 | 51 => { let s = std::fs::read_to_string("shot_sort.txt").unwrap(); std::fs::write("shot_sort.txt", format!("{s} {:?}", self.sort_tables)).unwrap() }
             55 => snap("shot_db.ppm"),
             75 => std::fs::write("shot_click.txt", format!("folded {} current {} selected {}", self.folded, self.current, self.selected)).unwrap(),
             76 => snap("shot_fold.ppm"),
-            80 => { self.page = Page::History; self.history = store::list(&self.dir) }
-            95 => snap("shot_history.ppm"),
-            100 => self.page = Page::Run,
-            110 => { std::fs::write("shot_reset.txt", format!("reports {} tables {} picked {} folded {}", self.reports.len(), self.tables.len(), self.picked.len(), self.folded)).unwrap(); snap("shot_reset.ppm") }
-            120 => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            77 => self.current = self.reports.iter().position(|r| r.columns.len() > 6).unwrap_or(0),
+            86 => snap("shot_grid.ppm"),
+            90 => { self.page = Page::History; self.history = store::list(&self.dir) }
+            104 => { std::fs::write("shot_sorts.txt", format!("{:?} {:?} {:?}", self.sort_targets, self.sort_grid, self.sort_history)).unwrap(); snap("shot_history.ppm") }
+            108 => self.page = Page::Run,
+            118 => { std::fs::write("shot_reset.txt", format!("reports {} tables {} picked {} folded {}", self.reports.len(), self.tables.len(), self.picked.len(), self.folded)).unwrap(); snap("shot_reset.ppm") }
+            128 => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn 제목_정렬() {
+        // 숫자는 큰 값부터, 문자와 번호는 앞 순서부터 시작해 세 번째에 원래 순서로 돌아온다
+        for (title, first) in [("전체 건수", true), ("번호", false), ("대상", false)] {
+            let a = next_sort(Some(("다른 제목", true)), title);
+            let b = next_sort(a, title);
+            assert_eq!((a, b, next_sort(b, title)), (Some((title, first)), Some((title, !first)), None));
+        }
+        let nums = [Some(9.0), None, Some(10.0), Some(9.0)];
+        let by = |desc| arrange((0..4).collect(), Some(("통계건수", desc)), |i, _| nums[i].map_or(Key::Blank, Key::Num));
+        assert_eq!((by(true), by(false)), (vec![2, 0, 3, 1], vec![0, 3, 2, 1]));
+        let texts = ["b", "", "A", "가"];
+        let by = |desc| arrange((0..4).collect(), Some(("대상", desc)), |i, _| Key::text(texts[i]));
+        assert_eq!((by(false), by(true)), (vec![2, 0, 3, 1], vec![3, 0, 2, 1]));
+        assert_eq!(arrange(vec![3, 1], None, |_, _| Key::Blank), [3, 1]);
     }
 }
