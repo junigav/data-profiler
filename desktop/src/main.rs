@@ -784,8 +784,9 @@ impl eframe::App for App {
     fn raw_input_hook(&mut self, _: &egui::Context, raw: &mut egui::RawInput) {
         if self.file.is_none() && self.page == Page::Settings { return }
         let (pos, down) = if self.file.is_some() { match self.frames {
-            // 파일 화면에서는 메뉴 접기와 펼치기만 누른다
-            22 => ([150.0, 71.0], true), 23 => ([150.0, 71.0], false), 52 => ([22.0, 71.0], true), 53 => ([22.0, 71.0], false),
+            // 파일 화면에서는 메뉴를 접고, 결과 조회의 툴팁을 띄우고, 환경설정을 누르고, 다시 펼친다
+            22 => ([150.0, 71.0], true), 23 => ([150.0, 71.0], false), 26 => return raw.events.push(egui::Event::PointerMoved([22.0, 150.0].into())),
+            92 => ([22.0, 190.0], true), 93 => ([22.0, 190.0], false), 102 => ([22.0, 71.0], true), 103 => ([22.0, 71.0], false),
             _ => return,
         } } else { match self.frames {
             36 | 42 | 47 => ([560.0, 236.0], true), 37 | 43 | 48 => ([560.0, 236.0], false),
@@ -827,15 +828,17 @@ impl eframe::App for App {
         });
         egui::Panel::left("left").exact_size(if self.menu_folded { 44.0 } else { 200.0 }).resizable(false).frame(bar(DARK, 8)).show(ui, |ui| {
             ui.add_space(8.0);
-            if self.menu_folded {
-                if fold_button(ui, "▶", "메뉴를 펼칩니다.") { self.menu_folded = false }
-                return;
-            }
-            ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| if fold_button(ui, "메뉴 접기◀", "메뉴를 접어 화면을 넓게 봅니다.") { self.menu_folded = true });
+            let folded = self.menu_folded;
+            let (text, hint) = if folded { ("▶", "메뉴를 펼칩니다.") } else { ("메뉴 접기◀", "메뉴를 접어 화면을 넓게 봅니다.") };
+            ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| if fold_button(ui, text, hint) { self.menu_folded = !folded });
             ui.add_space(4.0);
             for (p, t) in [(Page::Run, "프로파일링 실행"), (Page::History, "결과 조회"), (Page::Settings, "환경설정")] {
-                let b = egui::Button::new(RichText::new(t).color(Color32::WHITE)).fill(if self.page == p { NAVY } else { DARK }).stroke(egui::Stroke::NONE);
-                if ui.add_sized([184.0, 34.0], b).clicked() {
+                // 접으면 첫 글자만 보이고, 마우스를 올리면 전체 이름이 나온다
+                let short = t.chars().next().unwrap_or_default().to_string();
+                let b = egui::Button::new(RichText::new(if folded { &short } else { t }).color(Color32::WHITE)).fill(if self.page == p { NAVY } else { DARK }).stroke(egui::Stroke::NONE);
+                let mut r = ui.add_sized([ui.available_width(), 34.0], b);
+                if folded { r = r.on_hover_text(t) }
+                if r.clicked() {
                     self.page = p;
                     if p == Page::History { self.history = store::list(&self.dir) }
                 }
@@ -897,11 +900,10 @@ impl App {
             match self.frames {
                 1 => { std::fs::write("shot_msg.txt", &self.msg).unwrap(); self.selected = 1 }
                 20 => snap("shot_run.ppm"),
-                28 => { std::fs::write("shot_menu.txt", self.menu_folded.to_string()).unwrap(); snap("shot_menu.ppm") }
-                30 => { self.page = Page::Settings; self.db_tab = false }
-                50 => snap("shot_file_settings.ppm"),
-                60 => { let s = std::fs::read_to_string("shot_menu.txt").unwrap(); std::fs::write("shot_menu.txt", format!("{s} {}", self.menu_folded)).unwrap(); snap("shot_menu_open.ppm") }
-                65 => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                90 => { std::fs::write("shot_menu.txt", format!("{} settings {}", self.menu_folded, self.page == Page::Settings)).unwrap(); snap("shot_menu.ppm") }
+                100 => { std::fs::write("shot_menu.txt", format!("{} settings {}", self.menu_folded, self.page == Page::Settings)).unwrap(); self.db_tab = false }
+                115 => { let s = std::fs::read_to_string("shot_menu.txt").unwrap(); std::fs::write("shot_menu.txt", format!("{s} {}", self.menu_folded)).unwrap(); snap("shot_file_settings.ppm") }
+                125 => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
                 _ => {}
             }
             return;

@@ -13,6 +13,8 @@ function showPage(p) {
 document.querySelectorAll("nav button[data-page]").forEach((b) => (b.onclick = () => showPage(b.dataset.page)));
 $("btn-menu").onclick = () => {
   const folded = $("menu").classList.toggle("folded"), b = $("btn-menu");
+  /* 접으면 첫 글자만 보이므로 툴팁으로 전체 이름을 알려 준다 */
+  document.querySelectorAll("nav button[data-page]").forEach((m) => (m.title = folded ? TITLES[m.dataset.page] : ""));
   b.textContent = folded ? "▶" : "메뉴 접기◀";
   b.title = folded ? "메뉴를 펼칩니다." : "메뉴를 접어 화면을 넓게 봅니다.";
   b.setAttribute("aria-label", folded ? "메뉴 펼치기" : "메뉴 접기");
